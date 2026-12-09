@@ -17,10 +17,20 @@ logger = logging.getLogger(__name__)
 PBKDF2_ITERATIONS = 240_000
 
 
+def _pbkdf2_sha256(password: bytes, salt: bytes, iterations: int) -> bytes:
+    """Derive 32-byte PBKDF2-HMAC-SHA256 key, falling back to cryptography in Pyodide 3.14."""
+    if hasattr(hashlib, "pbkdf2_hmac"):
+        return hashlib.pbkdf2_hmac("sha256", password, salt, iterations)
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+
+    return PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=iterations).derive(password)
+
+
 def hash_password(password: str) -> str:
     """Hash a password with PBKDF2-SHA256 and a per-user random salt."""
     salt = secrets.token_bytes(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS)
+    digest = _pbkdf2_sha256(password.encode("utf-8"), salt, PBKDF2_ITERATIONS)
     return "pbkdf2_sha256${}${}${}".format(
         PBKDF2_ITERATIONS,
         base64.b64encode(salt).decode(),
@@ -35,9 +45,7 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         if scheme != "pbkdf2_sha256":
             return False
         expected = base64.b64decode(digest_b64)
-        actual = hashlib.pbkdf2_hmac(
-            "sha256", plain_password.encode("utf-8"), base64.b64decode(salt_b64), int(iterations)
-        )
+        actual = _pbkdf2_sha256(plain_password.encode("utf-8"), base64.b64decode(salt_b64), int(iterations))
         return hmac.compare_digest(expected, actual)
     except (ValueError, TypeError):
         # Legacy or malformed hash: never fall back to plain-text comparison

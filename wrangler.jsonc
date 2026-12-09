@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "tracenza-api",
   "main": "backend/app/cf_worker.py",
-  "compatibility_date": "2026-06-01",
+  "compatibility_date": "2026-12-09",
   "compatibility_flags": [
     "python_workers"
   ],
@@ -21,7 +21,7 @@
     "INLINE_PROCESSING": "true",
     "GEODATA_PROVIDER": "simulated",
     "SEED_DEMO": "true",
-    "CORS_ORIGINS": "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,https://tracenza.vercel.app"
+   "CORS_ORIGINS": "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,https://tracenza.pages.dev"
   }
   // Optional: attach Cloudflare Hyperdrive for pooled external PostgreSQL connections
   // "hyperdrive": [
