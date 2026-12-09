@@ -2,8 +2,14 @@
 
 import io
 
-import numpy as np
-from PIL import Image
+try:
+    import numpy as np
+    from PIL import Image
+    HAS_IMAGE_HASH_DEPS = True
+except ImportError:  # pragma: no cover
+    np = None
+    Image = None
+    HAS_IMAGE_HASH_DEPS = False
 
 try:
     import cv2
@@ -14,7 +20,7 @@ except ImportError:  # pragma: no cover
 
 def phash(image_bytes: bytes) -> str | None:
     """64-bit DCT perceptual hash as 16 hex chars; robust to resizing, recompression and small edits."""
-    if not HAS_OPENCV:
+    if not (HAS_OPENCV and HAS_IMAGE_HASH_DEPS):
         return None
     try:
         img = Image.open(io.BytesIO(image_bytes)).convert("L").resize((32, 32), Image.Resampling.LANCZOS)

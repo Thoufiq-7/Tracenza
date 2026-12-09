@@ -18,6 +18,8 @@ possible, a bounding box normalised to the page (0..1). Results are preliminary 
 for human verification, never proof of forgery.
 """
 
+from __future__ import annotations
+
 import base64
 import io
 import logging
@@ -25,9 +27,26 @@ import re
 from collections import Counter, defaultdict
 from typing import Any
 
-import fitz
-import numpy as np
-from PIL import Image, ImageDraw, ExifTags
+try:
+    import fitz
+    HAS_FITZ = True
+except ImportError:  # pragma: no cover
+    fitz = None
+    HAS_FITZ = False
+
+try:
+    import numpy as np
+    HAS_NUMPY = True
+except ImportError:  # pragma: no cover
+    np = None
+    HAS_NUMPY = False
+
+try:
+    from PIL import Image, ImageDraw, ExifTags
+    HAS_PIL = True
+except ImportError:  # pragma: no cover
+    Image = ImageDraw = ExifTags = None
+    HAS_PIL = False
 
 logger = logging.getLogger(__name__)
 
@@ -117,6 +136,10 @@ class ForgeryReport:
 class ForgeryDetector:
     def analyze_document(self, file_bytes: bytes, filename: str = "") -> ForgeryReport:
         is_pdf = file_bytes[:5] == b"%PDF-" or filename.lower().endswith(".pdf")
+        if is_pdf and not HAS_FITZ:
+            return ForgeryReport([], None, None, {}, ["skipped_no_pymupdf"])
+        if not is_pdf and not (HAS_PIL and HAS_NUMPY):
+            return ForgeryReport([], None, None, {}, ["skipped_no_pil"])
         try:
             if is_pdf:
                 return self._analyze_pdf(file_bytes)

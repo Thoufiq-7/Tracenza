@@ -5,10 +5,15 @@ backend fits small hosts. Fallback: the ultralytics package with the PyTorch wei
 Both return COCO class counts and an annotated RGB image.
 """
 
+from __future__ import annotations
+
 import logging
 import os
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:  # pragma: no cover
+    np = None
 
 logger = logging.getLogger(__name__)
 

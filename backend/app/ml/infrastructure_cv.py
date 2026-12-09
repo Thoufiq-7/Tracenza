@@ -7,6 +7,8 @@ If the detector is unavailable the module says so and recommends manual review.
 Results are advisory: a count below the norm suggests additional evidence or inspection.
 """
 
+from __future__ import annotations
+
 import base64
 import io
 import logging
@@ -14,8 +16,14 @@ import os
 import tempfile
 from typing import Any
 
-import numpy as np
-from PIL import Image
+try:
+    import numpy as np
+    from PIL import Image
+    HAS_IMAGE_DEPS = True
+except ImportError:  # pragma: no cover
+    np = None
+    Image = None
+    HAS_IMAGE_DEPS = False
 
 logger = logging.getLogger(__name__)
 
@@ -135,6 +143,12 @@ class InfrastructureCV:
 
     def analyze(self, file_bytes: bytes, norms: list[dict[str, Any]], filename: str = "") -> InfrastructureReport:
         """norms: [{"object": "computer", "min": 15, "rule_code": "...", "label": "..."}] from the rule engine."""
+        if not HAS_IMAGE_DEPS:
+            return InfrastructureReport(
+                "detector_unavailable", {}, {}, self._flags(norms, None),
+                {"issues": ["Computer-vision dependencies unavailable in serverless runtime; verify by inspection"]},
+                None, 0, None,
+            )
         if self.is_video(file_bytes, filename):
             frames = self.extract_keyframes(file_bytes)
         else:

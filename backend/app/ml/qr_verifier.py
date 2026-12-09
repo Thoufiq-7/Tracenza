@@ -1,12 +1,31 @@
 """Find and verify signed QR codes on certificates, and detect embedded PDF digital signatures."""
 
+from __future__ import annotations
+
 import io
 import logging
 from typing import Any
 
-import fitz
-import numpy as np
-from PIL import Image
+try:
+    import fitz
+    HAS_FITZ = True
+except ImportError:  # pragma: no cover
+    fitz = None
+    HAS_FITZ = False
+
+try:
+    import numpy as np
+    HAS_NUMPY = True
+except ImportError:  # pragma: no cover
+    np = None
+    HAS_NUMPY = False
+
+try:
+    from PIL import Image
+    HAS_PIL = True
+except ImportError:  # pragma: no cover
+    Image = None
+    HAS_PIL = False
 
 from app.mock_authority.keys import parse_and_verify
 
@@ -65,7 +84,7 @@ def _try_decode(gray: np.ndarray, detectors) -> str | None:
 
 
 def decode_qr_codes(file_bytes: bytes, is_pdf: bool) -> list[str]:
-    if not HAS_OPENCV:
+    if not HAS_OPENCV or not (HAS_PIL and HAS_NUMPY) or (is_pdf and not HAS_FITZ):
         return []
     detectors = [cv2.QRCodeDetector()]
     if hasattr(cv2, "QRCodeDetectorAruco"):
@@ -104,6 +123,8 @@ def verify_qr(file_bytes: bytes, is_pdf: bool) -> dict[str, Any] | None:
 
 def pdf_signature_info(file_bytes: bytes) -> dict[str, Any]:
     """Detect embedded PDF digital signatures. Full PKI validation needs the CA chain (manual step)."""
+    if not HAS_FITZ:
+        return {"has_signature_fields": False}
     try:
         doc = fitz.open(stream=file_bytes, filetype="pdf")
         fields = []

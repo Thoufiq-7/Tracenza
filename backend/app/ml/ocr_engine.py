@@ -5,13 +5,21 @@ the result has empty text and zero confidence, which the validator reports as
 "manual review required" instead of inventing data.
 """
 
+from __future__ import annotations
+
 import io
 import os
 import logging
 from typing import Any
 
-import numpy as np
-from PIL import Image
+try:
+    import numpy as np
+    from PIL import Image
+    HAS_IMAGE_DEPS = True
+except ImportError:  # pragma: no cover
+    np = None
+    Image = None
+    HAS_IMAGE_DEPS = False
 
 logger = logging.getLogger(__name__)
 
@@ -155,7 +163,11 @@ class OCREngine:
         return self.extract_from_pdf_bytes(file_bytes) if is_pdf else self.extract_from_image_bytes(file_bytes)
 
     def extract_from_pdf_bytes(self, pdf_bytes: bytes) -> OCRResult:
-        import fitz
+        try:
+            import fitz
+        except ImportError:  # pragma: no cover
+            logger.warning("PyMuPDF unavailable; skipping PDF text extraction.")
+            return OCRResult("", 0.0, "none")
 
         try:
             doc = fitz.open(stream=pdf_bytes, filetype="pdf")
@@ -187,6 +199,8 @@ class OCREngine:
         return OCRResult(text, round(conf, 3), "+".join(sorted(engines)) or "none", words, page_count=len(doc))
 
     def extract_from_image_bytes(self, file_bytes: bytes) -> OCRResult:
+        if not HAS_IMAGE_DEPS:
+            return OCRResult("", 0.0, "none")
         try:
             image = Image.open(io.BytesIO(file_bytes))
         except Exception:
@@ -194,6 +208,8 @@ class OCREngine:
         return self.extract_from_image(image)
 
     def extract_from_image(self, image: Image.Image) -> OCRResult:
+        if not HAS_IMAGE_DEPS:
+            return OCRResult("", 0.0, "none")
         if max(image.size) > 2500:  # phone photos: OCR at a bounded size (memory and speed)
             image = image.copy()
             image.thumbnail((2500, 2500))

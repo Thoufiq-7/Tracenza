@@ -18,6 +18,8 @@ any later change to the stored file is detectable.
     GeoJSON  "validex_custody" member with the manifest and the original text.
 """
 
+from __future__ import annotations
+
 import base64
 import hashlib
 import hmac
@@ -31,9 +33,26 @@ import zlib
 from datetime import datetime, timezone
 from typing import Any
 
-import fitz
-import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+try:
+    import fitz
+    HAS_FITZ = True
+except ImportError:  # pragma: no cover
+    fitz = None
+    HAS_FITZ = False
+
+try:
+    import numpy as np
+    HAS_NUMPY = True
+except ImportError:  # pragma: no cover
+    np = None
+    HAS_NUMPY = False
+
+try:
+    from PIL import Image, ImageDraw, ImageFont
+    HAS_PIL = True
+except ImportError:  # pragma: no cover
+    Image = ImageDraw = ImageFont = None
+    HAS_PIL = False
 
 from app.core.config import settings
 
@@ -86,7 +105,13 @@ def apply(original: bytes, kind: str, manifest: dict[str, Any]) -> tuple[bytes, 
     raise CustodyError(f"No watermarking method for {kind}")
 
 
+_PDF_TRAILER_MARKER = b"\n%%TRACENZA_CUSTODY:"
+
+
 def _pdf(original: bytes, manifest: dict[str, Any]) -> bytes:
+    if not HAS_FITZ:
+        encoded = base64.b64encode(json.dumps(manifest, separators=(",", ":")).encode()).decode()
+        return original + _PDF_TRAILER_MARKER + encoded.encode() + b"\n"
     doc = fitz.open(stream=original, filetype="pdf")
     if doc.needs_pass or doc.is_encrypted:
         raise CustodyError("Password-protected PDFs cannot be accepted; upload an unprotected copy")
@@ -133,6 +158,13 @@ def _lsb_bits(manifest: dict[str, Any]) -> np.ndarray:
 
 
 def _image(original: bytes, manifest: dict[str, Any]) -> bytes:
+    if not (HAS_PIL and HAS_NUMPY):
+        if original[:8] == PNG_SIG:
+            iend = original.rfind(b"IEND") - 4
+            if iend > 0:
+                extra = _png_chunk(CHUNK_MANIFEST, json.dumps(manifest).encode()) + _png_chunk(CHUNK_ORIGINAL, original)
+                return original[:iend] + extra + original[iend:]
+        return original
     img = Image.open(io.BytesIO(original)).convert("RGB")
     w, h = img.size
     # Visible: translucent band along the bottom edge (pixel geometry unchanged, so evidence boxes still align)
@@ -197,16 +229,25 @@ def extract(stored: bytes, kind: str) -> tuple[bytes | None, dict[str, Any] | No
 
 def _extract(stored: bytes, kind: str) -> tuple[bytes | None, dict[str, Any] | None]:
     if kind == "pdf" or stored[:5] == b"%PDF-":
+        idx = stored.rfind(_PDF_TRAILER_MARKER)
+        if idx != -1:
+            try:
+                raw_b64 = stored[idx + len(_PDF_TRAILER_MARKER):].strip()
+                manifest = json.loads(base64.b64decode(raw_b64).decode())
+                return stored[:manifest["original_size"]], manifest
+            except Exception:
+                pass
         manifest = None
-        try:
-            doc = fitz.open(stream=stored, filetype="pdf")
-            names = doc.embfile_names()
-            if "validex-custody.json" in names:
-                manifest = json.loads(doc.embfile_get("validex-custody.json"))
-            if "validex-original.pdf" in names:
-                return doc.embfile_get("validex-original.pdf"), manifest
-        except Exception:
-            pass
+        if HAS_FITZ:
+            try:
+                doc = fitz.open(stream=stored, filetype="pdf")
+                names = doc.embfile_names()
+                if "validex-custody.json" in names:
+                    manifest = json.loads(doc.embfile_get("validex-custody.json"))
+                if "validex-original.pdf" in names:
+                    return doc.embfile_get("validex-original.pdf"), manifest
+            except Exception:
+                pass
         if manifest:
             return stored[:manifest["original_size"]], manifest
         return None, None
@@ -269,6 +310,8 @@ def _visible_present(stored: bytes, kind: str, manifest: dict[str, Any] | None) 
 
 
 def _lsb_present(stored: bytes, manifest: dict[str, Any]) -> bool:
+    if not (HAS_PIL and HAS_NUMPY):
+        return False
     try:
         arr = np.array(Image.open(io.BytesIO(stored)).convert("RGB"))
     except Exception:

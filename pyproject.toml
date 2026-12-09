@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "tracenza-api"
 version = "2.1.0"
@@ -13,10 +17,6 @@ dependencies = [
     "PyJWT>=2.8",
     "cryptography>=42",
     "pydantic-settings>=2.0",
-    "pymupdf>=1.24",
-    "Pillow>=10.0",
-    "numpy>=1.26",
-    "opencv-python>=4.9",
 ]
 
 [dependency-groups]
@@ -25,3 +25,14 @@ dev = [
     "workers-runtime-sdk",
 ]
 
+[tool.setuptools]
+package-dir = {"" = "backend"}
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["backend"]
+include = ["app*"]
+exclude = ["tests*", "alembic*"]
+
+[tool.setuptools.package-data]
+"app.mock_authority" = ["registry.json"]

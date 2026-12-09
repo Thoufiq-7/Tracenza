@@ -18,7 +18,10 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-import fitz
+try:
+    import fitz
+except ImportError:  # pragma: no cover - optional in serverless Workers runtime
+    fitz = None
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
@@ -293,7 +296,7 @@ class DocumentService:
         targets = {k: str(v) for k, v in fields.items()
                    if isinstance(v, (str, int, float)) and not k.endswith("_iso") and 2 < len(str(v)) < 80}
         out: dict[str, Any] = {}
-        if is_pdf:
+        if is_pdf and fitz is not None:
             try:
                 doc = fitz.open(stream=file_bytes, filetype="pdf")
                 for key, value in targets.items():

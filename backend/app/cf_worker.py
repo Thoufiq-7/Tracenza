@@ -75,9 +75,20 @@ def _sync_cf_env(cf_env) -> None:
                 os.environ["DATABASE_URL"] = str(conn_str)
 
 
+def _patch_anyio_for_wasm() -> None:
+    """Execute sync FastAPI endpoints/dependencies inline (Pyodide WASM has no OS threads)."""
+    import anyio.to_thread
+
+    async def _inline_run_sync(func, *args, abandon_on_cancel=False, cancellable=None, limiter=None):
+        return func(*args)
+
+    anyio.to_thread.run_sync = _inline_run_sync
+
+
 def _get_app():
     global _FASTAPI_APP
     if _FASTAPI_APP is None:
+        _patch_anyio_for_wasm()
         from app.main import app
 
         _FASTAPI_APP = app
