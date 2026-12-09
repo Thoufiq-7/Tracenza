@@ -1,0 +1,27 @@
+[project]
+name = "tracenza-api"
+version = "2.1.0"
+description = "Tracenza — Integrated AICTE Approval Workflow, Compliance Monitoring & Alert Management System (Cloudflare Python Workers)"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "python-multipart>=0.0.9",
+    "httpx>=0.27",
+    "sqlalchemy>=2.0",
+    "psycopg>=3.1",
+    "pg8000>=1.30",
+    "PyJWT>=2.8",
+    "cryptography>=42",
+    "pydantic-settings>=2.0",
+    "pymupdf>=1.24",
+    "Pillow>=10.0",
+    "numpy>=1.26",
+    "opencv-python>=4.9",
+]
+
+[dependency-groups]
+dev = [
+    "workers-py",
+    "workers-runtime-sdk",
+]
+

@@ -1,0 +1,35 @@
+# Cloudflare Python Workers Local Development Secrets (.dev.vars)
+# Copy this file to `.dev.vars` (never commit `.dev.vars`!) when running `uv run pywrangler dev`.
+# For production deployments, set these with:
+#   npx wrangler secret put SECRET_KEY
+#   npx wrangler secret put DATABASE_URL
+
+# Environment & Seeding (use "production" and "false" for formal production)
+ENVIRONMENT=demo
+SEED_DEMO=true
+
+# Security: Generate a 64-char random hex secret before production
+SECRET_KEY=replace-with-strong-random-64-char-secret-before-deploying
+
+# Database Connection:
+# - Local Workers dev default (ephemeral in-isolate SQLite MEMFS):
+DATABASE_URL=sqlite:////tmp/tracenza.db
+# - Production PostgreSQL (via Neon / Supabase / Render / Cloudflare Hyperdrive):
+# DATABASE_URL=postgresql://user:password@host:5432/tracenza_compliance?sslmode=require
+
+# CORS Origins (comma-separated)
+CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,https://tracenza.vercel.app
+
+# Runtime flags for serverless Cloudflare Workers
+USE_MINIO=false
+USE_CELERY=false
+INLINE_PROCESSING=true
+GEODATA_PROVIDER=simulated
+
+# Optional SMTP Alerts
+SMTP_HOST=
+SMTP_PORT=587
+SMTP_USER=
+SMTP_PASSWORD=
+SMTP_FROM=noreply@tracenza.gov.in
+

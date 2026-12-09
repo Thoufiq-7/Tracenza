@@ -49,10 +49,16 @@ def init_db():
         db.close()
 
 
+_lifespan_initialized = False
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("Starting Tracenza backend...")
-    init_db()
+    global _lifespan_initialized
+    if not _lifespan_initialized:
+        logger.info("Starting Tracenza backend...")
+        init_db()
+        _lifespan_initialized = True
     yield
 
 

@@ -1,24 +1,39 @@
 """SQLAlchemy database engine and session configuration."""
 
+import importlib.util
 import logging
 
 from sqlalchemy import Enum as SAEnum, create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.pool import NullPool
 
-from app.core.config import settings
+from app.core.config import IS_WORKERS, settings
 
 logger = logging.getLogger(__name__)
 
+
+def _select_pg_driver() -> str:
+    """Prefer psycopg2 locally/Docker; fall back to pure-Python psycopg / pg8000 in Workers."""
+    for mod, dialect in (("psycopg2", "postgresql+psycopg2"), ("psycopg", "postgresql+psycopg"), ("pg8000", "postgresql+pg8000")):
+        if importlib.util.find_spec(mod) is not None:
+            return dialect
+    return "postgresql+psycopg2"
+
+
 db_url = settings.DATABASE_URL
 if db_url.startswith("postgres://"):
-    db_url = db_url.replace("postgres://", "postgresql+psycopg2://", 1)
+    db_url = db_url.replace("postgres://", f"{_select_pg_driver()}://", 1)
 elif db_url.startswith("postgresql://") and not db_url.startswith("postgresql+"):
-    db_url = db_url.replace("postgresql://", "postgresql+psycopg2://", 1)
+    db_url = db_url.replace("postgresql://", f"{_select_pg_driver()}://", 1)
 
 is_sqlite = db_url.startswith("sqlite")
-engine_kwargs = {"echo": False}
+engine_kwargs: dict = {"echo": False}
 if not is_sqlite:
-    engine_kwargs.update({"pool_pre_ping": True, "pool_size": 10, "max_overflow": 20})
+    if IS_WORKERS:
+        # Cloudflare Workers use per-isolate ephemeral event loops and/or Hyperdrive pooling
+        engine_kwargs.update({"poolclass": NullPool, "pool_pre_ping": True})
+    else:
+        engine_kwargs.update({"pool_pre_ping": True, "pool_size": 10, "max_overflow": 20})
 else:
     engine_kwargs.update({"connect_args": {"check_same_thread": False}})
 

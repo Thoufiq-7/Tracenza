@@ -7,6 +7,8 @@
 .env.*
 .env.local
 .env.*.local
+.dev.vars
+.dev.vars.*
 backend/.env
 backend/.env.*
 frontend/.env
@@ -14,6 +16,7 @@ frontend/.env.*
 !.env.example
 !.env.production.example
 !frontend/.env.example
+!.dev.vars.example
 
 # Secret Keys, Certificates & Tokens
 *.pem
@@ -43,6 +46,13 @@ sample_docs/temp/
 
 # Python & Virtual Environments
 .venv/
+.venv-workers/
+.uv-python/
+backend/.uv-python/
+python_modules/
+.wrangler/
+pylock.toml
+uv.lock
 venv/
 ENV/
 env/

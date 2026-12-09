@@ -22,7 +22,11 @@ class StorageManager:
     def __init__(self):
         self.bucket = settings.MINIO_BUCKET
         self.local_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "storage_vault"))
-        os.makedirs(self.local_dir, exist_ok=True)
+        try:
+            os.makedirs(self.local_dir, exist_ok=True)
+        except OSError:
+            self.local_dir = "/tmp/tracenza_storage_vault"
+            os.makedirs(self.local_dir, exist_ok=True)
         self.client = None
 
         if HAS_MINIO and settings.USE_MINIO:

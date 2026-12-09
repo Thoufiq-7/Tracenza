@@ -2,6 +2,7 @@
 
 import logging
 import os
+import sys
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -91,11 +92,17 @@ class Settings(BaseSettings):
 
 
 BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-settings = Settings(_env_file=(os.path.join(BACKEND_DIR, "..", ".env"), os.path.join(BACKEND_DIR, ".env"), ".env"))
+IS_WORKERS = sys.platform == "emscripten" or os.environ.get("CLOUDFLARE_WORKERS", "").lower() in ("1", "true")
+_ENV_FILES = () if IS_WORKERS else (os.path.join(BACKEND_DIR, "..", ".env"), os.path.join(BACKEND_DIR, ".env"), ".env")
+settings = Settings(_env_file=_ENV_FILES)
 
-# A relative SQLite path is resolved against the backend folder, so the same DB is used whatever the cwd
+# A relative SQLite path is resolved against the backend folder locally, or /tmp in Workers MEMFS
 if settings.DATABASE_URL.startswith("sqlite:///./"):
-    settings.DATABASE_URL = "sqlite:///" + os.path.join(BACKEND_DIR, settings.DATABASE_URL[len("sqlite:///./"):]).replace("\\", "/")
+    rel_db = settings.DATABASE_URL[len("sqlite:///./"):]
+    if IS_WORKERS:
+        settings.DATABASE_URL = "sqlite:////tmp/" + os.path.basename(rel_db)
+    else:
+        settings.DATABASE_URL = "sqlite:///" + os.path.join(BACKEND_DIR, rel_db).replace("\\", "/")
 
 if settings.SECRET_KEY == DEFAULT_SECRET:
     if settings.is_production:
