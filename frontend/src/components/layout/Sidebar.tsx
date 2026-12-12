@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, FileCheck2, ShieldCheck, Camera, History, LogOut, Building2, Cpu, Settings, Bell, FolderOpen } from 'lucide-react';
+import { LayoutDashboard, FileCheck2, ShieldCheck, Camera, History, LogOut, Building2, Cpu, Settings, Bell, FolderOpen, Cloud } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
 export const Sidebar: React.FC = () => {
@@ -13,11 +13,13 @@ export const Sidebar: React.FC = () => {
           { to: '/', label: 'My Applications', icon: FolderOpen },
           { to: '/notices', label: 'Clarification Requests', icon: Bell },
           { to: '/compliance', label: 'AICTE Checklist', icon: ShieldCheck },
+          { to: '/demo', label: 'Demo Documents', icon: Cloud },
         ]
       : [
           { to: '/', label: 'Dashboard', icon: LayoutDashboard },
           { to: '/applications', label: 'Triage Queue', icon: FileCheck2 },
           { to: '/compliance', label: role === 'admin' ? 'Rules Engine' : 'Norms & Rules', icon: ShieldCheck },
+          { to: '/demo', label: 'Demo Documents', icon: Cloud },
           { to: '/infrastructure', label: 'Infra CV Studio', icon: Camera },
           { to: '/audit', label: 'Audit Ledger', icon: History },
           ...(role === 'admin' ? [{ to: '/admin', label: 'Administration', icon: Settings }] : []),

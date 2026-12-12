@@ -10,6 +10,8 @@ from app.models.compliance_rule import ComplianceRule, RuleCategory
 from app.models.audit_log import AuditLog
 from app.models.notification import Notification, NotificationStatus
 from app.models.finding_review import FindingReview, ReviewDecision
+from app.models.obligation_alert import ObligationAlert
+from app.models.demo_document_run import DemoDocumentRun
 
 __all__ = [
     "Base",
@@ -36,4 +38,6 @@ __all__ = [
     "NotificationStatus",
     "FindingReview",
     "ReviewDecision",
+    "ObligationAlert",
+    "DemoDocumentRun",
 ]

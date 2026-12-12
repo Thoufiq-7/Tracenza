@@ -24,6 +24,7 @@ class VerificationStatus(str, enum.Enum):
     PENDING = "pending"
     UNAVAILABLE = "unavailable"
     MANUAL_REVIEW = "manual_review"
+    TEST_ACCEPTED = "test_accepted"
 
 
 class Verification(Base):

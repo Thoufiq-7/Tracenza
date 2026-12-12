@@ -38,31 +38,52 @@ except ImportError:  # pragma: no cover
     HAS_OPENCV = False
 
 
-def _pages_as_images(file_bytes: bytes, is_pdf: bool, max_pages: int = 3) -> list[np.ndarray]:
+def _pages_as_images(file_bytes: bytes, is_pdf: bool, max_pages: int | None = None) -> list[np.ndarray]:
     if is_pdf:
         doc = fitz.open(stream=file_bytes, filetype="pdf")
-        out = []
-        for page in list(doc)[:max_pages]:
-            pix = page.get_pixmap(dpi=200)
-            out.append(np.array(Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB")))
-        return out
-    return [np.array(Image.open(io.BytesIO(file_bytes)).convert("RGB"))]
+        try:
+            out = []
+            limit = len(doc) if max_pages is None else min(len(doc), max_pages)
+            for idx in range(limit):
+                pix = doc[idx].get_pixmap(dpi=200)
+                img = Image.open(io.BytesIO(pix.tobytes("png")))
+                try:
+                    out.append(np.array(img.convert("RGB")))
+                finally:
+                    img.close()
+                    pix = None
+            return out
+        finally:
+            doc.close()
+    img = Image.open(io.BytesIO(file_bytes))
+    try:
+        return [np.array(img.convert("RGB"))]
+    finally:
+        img.close()
 
 
-def _embedded_images(file_bytes: bytes, max_pages: int = 3) -> list[np.ndarray]:
+def _embedded_images(file_bytes: bytes, max_pages: int | None = None) -> list[np.ndarray]:
     """Raster images embedded in a PDF (a QR is usually inserted as a lossless image)."""
     out = []
     doc = fitz.open(stream=file_bytes, filetype="pdf")
-    for page in list(doc)[:max_pages]:
-        for img in page.get_images(full=True)[:6]:
-            try:
-                info = doc.extract_image(img[0])
-                arr = np.array(Image.open(io.BytesIO(info["image"])).convert("RGB"))
-                if min(arr.shape[:2]) >= 60:
-                    out.append(arr)
-            except Exception:
-                continue
-    return out
+    try:
+        limit = len(doc) if max_pages is None else min(len(doc), max_pages)
+        for idx in range(limit):
+            for img_ref in doc[idx].get_images(full=True)[:6]:
+                try:
+                    info = doc.extract_image(img_ref[0])
+                    im = Image.open(io.BytesIO(info["image"]))
+                    try:
+                        arr = np.array(im.convert("RGB"))
+                    finally:
+                        im.close()
+                    if min(arr.shape[:2]) >= 60:
+                        out.append(arr)
+                except Exception:
+                    continue
+        return out
+    finally:
+        doc.close()
 
 
 MAX_DECODE_SIDE = 2400  # cap upscaling so a full-page search cannot spike memory on small hosts
@@ -90,14 +111,52 @@ def decode_qr_codes(file_bytes: bytes, is_pdf: bool) -> list[str]:
     if hasattr(cv2, "QRCodeDetectorAruco"):
         detectors.append(cv2.QRCodeDetectorAruco())
     found: list[str] = []
-    candidates = _embedded_images(file_bytes) if is_pdf else []
-    for img in candidates:
-        text = _try_decode(cv2.cvtColor(img, cv2.COLOR_RGB2GRAY), detectors)
-        if text:
-            found.append(text)
-    if not found:
-        # Scanned documents / photos: search the rendered page, whole and in quadrants
-        for img in _pages_as_images(file_bytes, is_pdf):
+
+    if is_pdf:
+        doc = fitz.open(stream=file_bytes, filetype="pdf")
+        try:
+            # 1. Check embedded images page-by-page sequentially (bounded memory)
+            for idx in range(len(doc)):
+                for img_ref in doc[idx].get_images(full=True)[:6]:
+                    try:
+                        info = doc.extract_image(img_ref[0])
+                        im = Image.open(io.BytesIO(info["image"]))
+                        try:
+                            arr = np.array(im.convert("RGB"))
+                        finally:
+                            im.close()
+                        if min(arr.shape[:2]) >= 60:
+                            text = _try_decode(cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY), detectors)
+                            if text:
+                                found.append(text)
+                    except Exception:
+                        continue
+                if found:
+                    break
+            # 2. If not found in embedded images, render pages one at a time across ALL pages
+            if not found:
+                for idx in range(len(doc)):
+                    pix = doc[idx].get_pixmap(dpi=200)
+                    im = Image.open(io.BytesIO(pix.tobytes("png")))
+                    try:
+                        img = np.array(im.convert("RGB"))
+                    finally:
+                        im.close()
+                        pix = None
+                    gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+                    h, w = gray.shape
+                    regions = [gray, gray[h // 2:, : w // 2], gray[h // 2:, w // 2:], gray[: h // 2, : w // 2], gray[: h // 2, w // 2:]]
+                    for region in regions:
+                        text = _try_decode(region, detectors[:1])
+                        if text:
+                            found.append(text)
+                            break
+                    if found:
+                        break
+        finally:
+            doc.close()
+    else:
+        for img in _pages_as_images(file_bytes, is_pdf=False):
             gray = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
             h, w = gray.shape
             regions = [gray, gray[h // 2:, : w // 2], gray[h // 2:, w // 2:], gray[: h // 2, : w // 2], gray[: h // 2, w // 2:]]

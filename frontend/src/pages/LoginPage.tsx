@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Cpu, ShieldCheck, Building2, UserCog, Globe, Link2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -16,19 +16,22 @@ const DEMO = [
     { label: 'Apex Institute (Clean)', email: 'principal@apex.edu.in', pass: 'apex123' },
     { label: 'Zenith College (Deficiencies)', email: 'principal@zenith.edu.in', pass: 'zenith123' },
     { label: 'Crescent Institute', email: 'principal@crescent.edu.in', pass: 'crescent123' },
+    { label: 'Synthetic Institute of Technology', email: 'principal@synthetic.edu.in', pass: 'synthetic123' },
   ] },
 ];
 
-export const LoginPage: React.FC = () => {
+export const LoginPage: React.FC<{ presetInstitution?: 'synthetic' }> = ({ presetInstitution }) => {
   const { login, user } = useAuth();
   const navigate = useNavigate();
+  const isSyntheticPreset = presetInstitution === 'synthetic';
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState(isSyntheticPreset ? 'principal@synthetic.edu.in' : '');
+  const [password, setPassword] = useState(isSyntheticPreset ? 'synthetic123' : '');
   const [fullName, setFullName] = useState('');
   const [institution, setInstitution] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const autoTriedRef = useRef(false);
   const activeApi = getActiveApiUrl();
   const [showConfig, setShowConfig] = useState(false);
   const [customUrlInput, setCustomUrlInput] = useState(activeApi === '/api' ? '' : activeApi);
@@ -36,6 +39,13 @@ export const LoginPage: React.FC = () => {
     window.location.hostname !== 'localhost' &&
     window.location.hostname !== '127.0.0.1' &&
     activeApi === '/api';
+
+  useEffect(() => {
+    if (isSyntheticPreset && !user && !autoTriedRef.current) {
+      autoTriedRef.current = true;
+      doLogin('principal@synthetic.edu.in', 'synthetic123');
+    }
+  }, [isSyntheticPreset, user]);
 
   if (user) return <Navigate to="/" replace />;
 
@@ -87,6 +97,16 @@ export const LoginPage: React.FC = () => {
               </button>
             ))}
           </div>
+
+          {isSyntheticPreset && (
+            <div className="mb-4 p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-blue-700 shrink-0" />
+              <div>
+                <span className="font-bold">Synthetic Institute of Technology</span>{' '}
+                <span className="font-mono text-[11px] text-blue-700">(SYN-INST-001)</span> portal route
+              </div>
+            </div>
+          )}
 
           {isRemoteWithoutApi && (
             <div className="mb-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">

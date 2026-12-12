@@ -34,6 +34,10 @@ def approval_blockers(db: Session, app: Application) -> list[str]:
         out.append(f"{len(s['unreviewed'])} red finding(s) still need officer confirmation or override")
     if s["confirmed"]:
         out.append(f"{len(s['confirmed'])} red finding(s) were confirmed as genuine anomalies")
+    for doc in app.documents:
+        if doc.is_current and ((doc.extracted_data or {}).get("test_override") or {}).get("active"):
+            out.append("TEST OVERRIDE – NOT LEGALLY VERIFIED active on affidavit (test-only EVC path blocks legal approval)")
+            break
     return out
 
 

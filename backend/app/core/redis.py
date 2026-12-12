@@ -9,7 +9,12 @@ redis_client = None
 
 try:
     import redis
-    redis_client = redis.from_url(settings.REDIS_URL, decode_responses=True)
+    redis_client = redis.from_url(
+        settings.REDIS_URL,
+        decode_responses=True,
+        socket_connect_timeout=0.5,
+        socket_timeout=0.5,
+    )
 except Exception as e:
     logger.info(f"Redis not connected on init: {e}")
 

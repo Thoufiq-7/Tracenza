@@ -47,6 +47,7 @@ export interface Application {
   category: ApplicationCategory;
   academic_year: string;
   status: ApplicationStatus;
+  stage?: 'SCRUTINY' | 'EVC' | 'SAC_SHC' | 'FINAL_REVIEW' | string;
   risk_score: number;
   ai_recommendation?: AIRecommendation | null;
   ai_summary?: string | null;
@@ -91,10 +92,26 @@ export interface Box {
 export interface Indicator {
   method: string;
   strength: 'weak' | 'medium' | 'strong';
+  page?: number;
+  region?: string;
+  risk_classification?: string;
+  confidence?: number;
   description: string;
   hidden_text?: string;
   visible_text?: string;
   boxes?: Box[];
+}
+
+export interface ExtractedPageInfo {
+  page_number: number;
+  extracted_text: string;
+  ocr_used: boolean;
+  engine: string;
+  confidence: number;
+  char_count: number;
+  status?: 'processed' | 'failed' | string;
+  error?: string;
+  extracted_fields?: Record<string, any>;
 }
 
 export interface DocumentItem {
@@ -129,7 +146,7 @@ export interface Verification {
   document_id: string;
   method: 'api' | 'qr_code' | 'digital_signature' | 'portal' | 'manual';
   source_authority: string;
-  status: 'verified' | 'mismatch' | 'expired' | 'pending' | 'unavailable' | 'manual_review';
+  status: 'verified' | 'mismatch' | 'expired' | 'pending' | 'unavailable' | 'manual_review' | 'test_accepted';
   request_identifiers?: Record<string, any> | null;
   source_response: Record<string, any>;
   field_comparison?: FieldComparison[] | null;
@@ -202,6 +219,10 @@ export interface DashboardStats {
   approved: number;
   rejected: number;
   high_risk_flagged: number;
+  pending_scrutiny: number;
+  evc_pending: number;
+  overdue_obligations: number;
+  stage_ageing_avg_days: number | null;
   total_documents_processed: number;
   tamper_suspected_count: number;
   duplicate_flags: number;
@@ -410,8 +431,41 @@ export interface TriageDocument {
   stored_sha256?: string | null;
 }
 
+export interface EVCEligibilityChecklistItem {
+  item_code: string;
+  title: string;
+  required: boolean;
+  status: string;
+  notes?: string;
+}
+
+export interface EVCEligibility {
+  eligible: boolean;
+  eligible_for_evc_automation: boolean;
+  authorisation_scope: string;
+  test_override_applied: boolean;
+  test_override_banner?: string | null;
+  affidavit_status?: string | null;
+  blocking_reasons: string[];
+  test_overridden_checks: string[];
+  non_blocking_notices: string[];
+  evc_checklist: EVCEligibilityChecklistItem[];
+  human_review_required: boolean;
+}
+
+export interface TriagePipelineState {
+  current_stage: string;
+  stage_ageing_days: number;
+  recommended_stage: string;
+  recommendation_reason: string;
+  factors: string[];
+  evc_eligibility?: EVCEligibility;
+}
+
 export interface TriageBundle {
   application: Application;
+  stage?: string;
+  pipeline_state?: TriagePipelineState;
   rules: RuleOutcome[];
   findings: TriageFinding[];
   documents: TriageDocument[];
@@ -444,4 +498,71 @@ export interface GraphView {
   nodes: { id: string; type: string; label: string; focus?: boolean }[];
   edges: { from: string; to: string; kind: string; application?: string }[];
   links: { kind: string; finding: string; evidence: string; cypher?: string; masked?: string; serial?: string }[];
+}
+
+export interface DemoRunSummary {
+  run_id: string;
+  status: 'pending' | 'processing' | 'completed' | 'failed' | string;
+  verification_outcome: 'validated' | 'flagged' | 'manual_review' | 'failed' | 'pending' | string;
+  error_message?: string | null;
+  updated_at?: string | null;
+}
+
+export interface DemoDocumentItem {
+  id: string;
+  name: string;
+  category: string;
+  doc_type: DocumentType | string;
+  scenario: 'valid' | 'expired' | 'incomplete' | string;
+  scenario_description: string;
+  object_key: string;
+  file_type: string;
+  file_size?: number | null;
+  latest_run?: DemoRunSummary | null;
+}
+
+export interface DemoDocumentListResponse {
+  storage_backend: string;
+  r2_configured: boolean;
+  documents: DemoDocumentItem[];
+}
+
+export interface DemoFindingItem {
+  id: string;
+  check_type: string;
+  rag: Rag;
+  severity: Severity;
+  finding: string;
+  evidence?: string | null;
+  fix_hint?: string | null;
+  rule_code?: string | null;
+}
+
+export interface DemoDocumentRunStatus {
+  run_id: string;
+  demo_document_id: string;
+  institution_id: string;
+  application_id: string;
+  document_id?: string | null;
+  document_name: string;
+  category: string;
+  object_key: string;
+  file_type: string;
+  file_size: number;
+  uploaded_at: string;
+  status: string;
+  verification_outcome: string;
+  rag: Rag;
+  processing_stage?: string | null;
+  processing_progress?: number | null;
+  error_message?: string | null;
+  findings_count: number;
+  red_count: number;
+  amber_count: number;
+  authorised_details_available: boolean;
+  extracted_fields?: Record<string, any>;
+  total_pages?: number;
+  pages?: ExtractedPageInfo[];
+  findings?: DemoFindingItem[];
+  verifications?: { method: string; source_authority: string; status: string; reason?: string | null }[];
 }

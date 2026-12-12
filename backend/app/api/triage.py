@@ -111,6 +111,7 @@ def triage_bundle(app_id: uuid.UUID, db: DB, current_user: Official):
     current_stage = getattr(app, "stage", None) or WorkflowStage.SCRUTINY.value
     stage_ageing = pipeline_service.get_stage_ageing_days(app)
     obligations = obligation_service.extract_obligations_for_application(db, app)
+    evc_eligibility = pipeline_service.evaluate_evc_eligibility(db, app)
 
     return {
         "application": ApplicationResponse.model_validate(app).model_dump(mode="json"),
@@ -121,6 +122,7 @@ def triage_bundle(app_id: uuid.UUID, db: DB, current_user: Official):
             "recommended_stage": rec_stage.value,
             "recommendation_reason": rec_label,
             "factors": factors,
+            "evc_eligibility": evc_eligibility,
         },
         "rules": outcomes,
         "findings": findings,

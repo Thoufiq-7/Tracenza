@@ -110,10 +110,26 @@ def get_processing_status(doc_id: uuid.UUID, db: Annotated[Session, Depends(get_
 
 
 @router.post("/{doc_id}/reprocess", response_model=DocumentResponse)
-def reprocess(doc_id: uuid.UUID, background_tasks: BackgroundTasks, db: Annotated[Session, Depends(get_db)],
-              current_user: Annotated[User, Depends(require_official)]):
+def reprocess(
+    doc_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(require_official)],
+    forensics_only: bool = False,
+    rescreen: bool = False,
+):
+    """Officers only: reprocess extraction + forensics (or targeted forensics only) for one document."""
     doc = get_document_for_user(db, doc_id, current_user)
-    document_service.schedule_processing(db, doc.id, current_user.id, background_tasks)
+    if forensics_only:
+        try:
+            document_service.reprocess_forensics(db, doc.id, current_user.id)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Forensic reprocessing failed: {e}") from e
+    else:
+        document_service.schedule_processing(db, doc.id, current_user.id, background_tasks)
+    if rescreen:
+        from app.services.validation_service import validation_service
+        validation_service.validate_application(db, doc.application_id, current_user.id)
     db.refresh(doc)
     return doc
 
@@ -133,8 +149,9 @@ def get_document_file(doc_id: uuid.UUID, db: Annotated[Session, Depends(get_db)]
     except FileNotFoundError:
         raise HTTPException(status_code=410, detail="File is no longer stored (retention period ended)")
     _log_view(db, current_user, doc, "file")
+    safe_hdr_name = doc.original_filename.replace('"', "").replace("\r", "").replace("\n", "").replace(";", "_")
     return Response(content=data, media_type=doc.mime_type,
-                    headers={"Content-Disposition": f'inline; filename="{doc.original_filename}"',
+                    headers={"Content-Disposition": f'inline; filename="{safe_hdr_name}"',
                              "Cache-Control": "private, no-store"})
 
 

@@ -41,7 +41,42 @@ git push origin main
    - **`tracenza-db`**: Managed PostgreSQL Database.
    - **`tracenza-api`**: FastAPI Web Service running the lightweight [`backend/Dockerfile`](./backend/Dockerfile).
 5. Click **Apply**.
+   - Under Render Environment Variables, configure your **Cloudflare R2** variables (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, optional `R2_ENDPOINT_URL`).
 6. Once deployed, copy your backend URL (e.g., `https://tracenza-api.onrender.com`).
+
+---
+
+## Step 2B: Configure External Cloudflare R2 Storage & Upload Demo Documents
+
+Tracenza stores sample PDFs, infrastructure images, and institutional evidence in a **private Cloudflare R2 bucket** so permanent binaries never reside on Render Free's ephemeral disk or inside PostgreSQL.
+
+1. **Create a Private R2 Bucket:**
+   - Open Cloudflare Dashboard -> **R2 Object Storage** -> **Create bucket**.
+   - Name the bucket (e.g., `tracenza-demo-docs`).
+   - Keep **Public Access disabled** (private bucket only).
+2. **Generate R2 API Credentials:**
+   - In R2 Overview, click **Manage R2 API Tokens** -> **Create API Token**.
+   - Grant **Object Read & Write** permissions scoped to your bucket (`tracenza-demo-docs`).
+   - Copy **Account ID** (`R2_ACCOUNT_ID`), **Access Key ID** (`R2_ACCESS_KEY_ID`), and **Secret Access Key** (`R2_SECRET_ACCESS_KEY`).
+   - Endpoint URL (`R2_ENDPOINT_URL`) defaults automatically to `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com`.
+3. **Configure Render Environment Variables:**
+   Add these variables to `tracenza-api` on Render (never commit credentials to `.env` or Git):
+   | Variable | Description |
+   |---|---|
+   | `R2_ACCOUNT_ID` | Your Cloudflare Account ID |
+   | `R2_ACCESS_KEY_ID` | S3 API token Access Key ID |
+   | `R2_SECRET_ACCESS_KEY` | S3 API token Secret Access Key |
+   | `R2_BUCKET_NAME` | Private bucket name (e.g. `tracenza-demo-docs`) |
+   | `R2_ENDPOINT_URL` | Optional override (`https://<account_id>.r2.cloudflarestorage.com`) |
+4. **Upload Demo Files to R2:**
+   Run locally once with `R2_*` env vars set:
+   ```bash
+   cd backend
+   python ../scripts/upload_demo_to_r2.py
+   ```
+   This reads [`demo_data/manifest.json`](./demo_data/manifest.json) and uploads the sample files from `sample_docs/demo/` to their configured R2 keys (`demo/documents/...`, `demo/images/...`).
+5. **Verify Connection:**
+   Call `GET https://<your-render-api>/health` and confirm `"storage": "cloudflare-r2"`. Sign in and open **Demo Documents** (`/demo`), then click **Load for Verification** on any sample document.
 
 ### Option B: Manual Web Service Deployment
 1. In Render Dashboard, click **New +** $\rightarrow$ **Web Service**.

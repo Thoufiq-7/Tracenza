@@ -1,0 +1,235 @@
+{
+  "documents": [
+    {
+      "id": "DEMO-001",
+      "name": "Registered Land Title Deed (Apex)",
+      "category": "lease",
+      "doc_type": "land_document",
+      "scenario": "valid",
+      "scenario_description": "Registered sale/lease deed showing 12.5 contiguous acres with QR land-record reference.",
+      "object_key": "demo/documents/lease_valid.pdf",
+      "file_type": "application/pdf",
+      "file_size": 9298
+    },
+    {
+      "id": "DEMO-002",
+      "name": "Fire Safety NOC 2024 (Apex)",
+      "category": "fire_safety",
+      "doc_type": "fire_safety",
+      "scenario": "valid",
+      "scenario_description": "Active Fire Prevention Wing certificate valid through 31/12/2027 with signed QR payload.",
+      "object_key": "demo/documents/fire_noc_valid.pdf",
+      "file_type": "application/pdf",
+      "file_size": 9851
+    },
+    {
+      "id": "DEMO-003",
+      "name": "Fire Safety NOC Altered Copy (Zenith)",
+      "category": "fire_safety",
+      "doc_type": "fire_safety",
+      "scenario": "expired",
+      "scenario_description": "Whiteout-edited expiry date masking a 15/03/2025 expired certificate and QR mismatch.",
+      "object_key": "demo/documents/fire_noc_expired.pdf",
+      "file_type": "application/pdf",
+      "file_size": 10308
+    },
+    {
+      "id": "DEMO-004",
+      "name": "University Affiliation NOC 2026 (Apex)",
+      "category": "university_noc",
+      "doc_type": "noc",
+      "scenario": "valid",
+      "scenario_description": "Current affiliating university continuation NOC valid through 31/05/2027.",
+      "object_key": "demo/documents/university_noc_valid.pdf",
+      "file_type": "application/pdf",
+      "file_size": 9558
+    },
+    {
+      "id": "DEMO-005",
+      "name": "Expired University Affiliation NOC (Zenith)",
+      "category": "university_noc",
+      "doc_type": "noc",
+      "scenario": "expired",
+      "scenario_description": "University NOC whose validity expired on 31/05/2025 prior to AY 2026-27 filing.",
+      "object_key": "demo/documents/university_noc_expired.pdf",
+      "file_type": "application/pdf",
+      "file_size": 9587
+    },
+    {
+      "id": "DEMO-006",
+      "name": "Sanctioned Building Plan (Apex)",
+      "category": "building_approval",
+      "doc_type": "building_plan",
+      "scenario": "valid",
+      "scenario_description": "Authority-approved institutional building plan meeting 66 sqm classroom norms.",
+      "object_key": "demo/documents/building_plan_valid.pdf",
+      "file_type": "application/pdf",
+      "file_size": 5554
+    },
+    {
+      "id": "DEMO-007",
+      "name": "Deficient Building Plan Dimensions (Zenith)",
+      "category": "building_approval",
+      "doc_type": "building_plan",
+      "scenario": "incomplete",
+      "scenario_description": "Building plan containing an undersized classroom and length x width area discrepancy.",
+      "object_key": "demo/documents/building_plan_incomplete.pdf",
+      "file_type": "application/pdf",
+      "file_size": 5297
+    },
+    {
+      "id": "DEMO-008",
+      "name": "Approved Faculty Roster (Apex)",
+      "category": "faculty",
+      "doc_type": "faculty_list",
+      "scenario": "valid",
+      "scenario_description": "72 regular faculty members satisfying APH 1:20 SFR and 1:2:6 cadre ratios.",
+      "object_key": "demo/documents/faculty_valid.pdf",
+      "file_type": "application/pdf",
+      "file_size": 145628
+    },
+    {
+      "id": "DEMO-009",
+      "name": "Shortfall Faculty Roster (Zenith)",
+      "category": "faculty",
+      "doc_type": "faculty_list",
+      "scenario": "incomplete",
+      "scenario_description": "Under-staffed faculty roster (9 declared vs statutory minimum) with shared PANs.",
+      "object_key": "demo/documents/faculty_incomplete.pdf",
+      "file_type": "application/pdf",
+      "file_size": 23027
+    },
+    {
+      "id": "DEMO-010",
+      "name": "Mandatory Compliance Undertaking Affidavit (Apex)",
+      "category": "undertaking",
+      "doc_type": "affidavit",
+      "scenario": "valid",
+      "scenario_description": "Notarised e-Stamp anti-ragging & APH adherence undertaking with QR verification.",
+      "object_key": "demo/documents/undertaking_valid.pdf",
+      "file_type": "application/pdf",
+      "file_size": 9448
+    },
+    {
+      "id": "DEMO-011",
+      "name": "Campus Survey Boundary GeoJSON (Apex)",
+      "category": "infrastructure",
+      "doc_type": "campus_boundary",
+      "scenario": "valid",
+      "scenario_description": "Surveyed polygon GeoJSON boundary matching campus land parcel and footprints.",
+      "object_key": "demo/documents/campus_boundary_valid.geojson",
+      "file_type": "application/geo+json",
+      "file_size": 1924
+    },
+    {
+      "id": "DEMO-012",
+      "name": "Computer Laboratory Evidence Image (Apex)",
+      "category": "infrastructure",
+      "doc_type": "lab_photo",
+      "scenario": "incomplete",
+      "scenario_description": "Sample placeholder laboratory image triggering equipment inspection verification.",
+      "object_key": "demo/images/lab_photo_sample.jpg",
+      "file_type": "image/jpeg",
+      "file_size": 170249
+    },
+    {
+      "id": "DEMO-013",
+      "name": "Institutional Lease Agreement (Synthetic Institute of Technology)",
+      "category": "lease",
+      "doc_type": "land_document",
+      "scenario": "valid",
+      "scenario_description": "5-year institutional lease agreement (LSE/2026/047) for 4.5 acres at Madurai campus through 31/03/2031.",
+      "object_key": "demo/documents/synthetic_lease_agreement.pdf",
+      "file_type": "application/pdf",
+      "file_size": 199606
+    },
+    {
+      "id": "DEMO-014",
+      "name": "Fire Safety Inspection Certificate (Synthetic Institute of Technology)",
+      "category": "fire_safety",
+      "doc_type": "fire_safety",
+      "scenario": "valid",
+      "scenario_description": "Madurai Fire Safety Board certificate FSA/2026/118 valid through 14/08/2028 covering 8 exits, 32 extinguishers, and 12 hydrants.",
+      "object_key": "demo/documents/synthetic_fire_safety_certificate.pdf",
+      "file_type": "application/pdf",
+      "file_size": 104759
+    },
+    {
+      "id": "DEMO-015",
+      "name": "University Affiliation NOC (Synthetic Institute of Technology)",
+      "category": "university_noc",
+      "doc_type": "noc",
+      "scenario": "valid",
+      "scenario_description": "South Peninsula Technical University affiliation NOC (SPTU/AFF/2026/089) for 300 sanctioned intake valid to 31/05/2027.",
+      "object_key": "demo/documents/synthetic_university_affiliation_noc.pdf",
+      "file_type": "application/pdf",
+      "file_size": 192381
+    },
+    {
+      "id": "DEMO-016",
+      "name": "Building Approval & Occupancy Report (Synthetic Institute of Technology)",
+      "category": "building_approval",
+      "doc_type": "building_plan",
+      "scenario": "valid",
+      "scenario_description": "MEIAA occupancy approval (MEIAA/OC/2026/056) for 2 academic blocks, 4 floors, and 8,500 sq.m built-up area.",
+      "object_key": "demo/documents/synthetic_building_approval_report.pdf",
+      "file_type": "application/pdf",
+      "file_size": 146069
+    },
+    {
+      "id": "DEMO-017",
+      "name": "Faculty Information & Staff Register (Synthetic Institute of Technology)",
+      "category": "faculty",
+      "doc_type": "faculty_list",
+      "scenario": "valid",
+      "scenario_description": "Faculty register (FAC/2026/001) listing 24 full-time regular teaching faculty (5 Prof, 5 Assoc, 14 Asst) across CSE, ECE, MECH, EEE.",
+      "object_key": "demo/documents/synthetic_faculty_register.pdf",
+      "file_type": "application/pdf",
+      "file_size": 151391
+    },
+    {
+      "id": "DEMO-018",
+      "name": "Institutional Undertaking (Synthetic Institute of Technology)",
+      "category": "undertaking",
+      "doc_type": "affidavit",
+      "scenario": "valid",
+      "scenario_description": "Statutory institutional undertaking (UND/2026/034) committing compliance milestones through February 2027.",
+      "object_key": "demo/documents/synthetic_institutional_undertaking.pdf",
+      "file_type": "application/pdf",
+      "file_size": 189299
+    },
+    {
+      "id": "DEMO-019",
+      "name": "Engineering Infrastructure Details Report (Synthetic Institute of Technology)",
+      "category": "infrastructure",
+      "doc_type": "asset_register",
+      "scenario": "valid",
+      "scenario_description": "Audited facility schedule (INF/2026/078) covering 1,716 sq.m across classrooms, engineering labs, computer labs, library, and seminar hall.",
+      "object_key": "demo/documents/synthetic_infrastructure_report.pdf",
+      "file_type": "application/pdf",
+      "file_size": 166311
+    },
+    {
+      "id": "DEMO-020",
+      "name": "Land Ownership & Property Report (Synthetic Institute of Technology)",
+      "category": "lease",
+      "doc_type": "land_document",
+      "scenario": "valid",
+      "scenario_description": "Campus estate record (PROP/2026/021) certifying 4.50 contiguous acres across Parcels SYN-MDU-101 and SYN-MDU-102.",
+      "object_key": "demo/documents/synthetic_land_ownership_report.pdf",
+      "file_type": "application/pdf",
+      "file_size": 193812
+    },
+    {
+      "id": "DEMO-021",
+      "name": "Cross-Document Consistency Test Report (Synthetic Institute of Technology)",
+      "category": "infrastructure",
+      "doc_type": "other",
+      "scenario": "valid",
+      "scenario_description": "Baseline verification dossier (CDC/2026/099) cross-checking identifiers, land area, intake, and validity across all 8 filings.",
+      "object_key": "demo/documents/synthetic_cross_document_report.pdf",
+      "file_type": "application/pdf",
+      "file_size": 147608
+    }
+  ]
+}

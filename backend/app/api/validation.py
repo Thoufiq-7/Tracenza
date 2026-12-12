@@ -2,8 +2,8 @@
 
 import uuid
 from datetime import datetime, timezone
-from typing import Annotated
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Annotated, Literal
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -12,6 +12,7 @@ from app.models.application import ApplicationStatus
 from app.models.user import User
 from app.models.validation_result import Severity, ValidationResult
 from app.schemas.validation import ValidationReportResponse, ValidationResultResponse, ValidationSummary
+from app.services.document_service import document_service
 from app.services.validation_service import SEVERITY_POINTS, validation_service
 
 router = APIRouter(prefix="/validation", tags=["AI Pre-screening"])
@@ -24,9 +25,27 @@ DISCLAIMER = ("AI-generated findings are decision-support only. Forgery indicato
 @router.post("/trigger/{app_id}")
 def trigger_validation(app_id: uuid.UUID, db: Annotated[Session, Depends(get_db)],
                        current_user: Annotated[User, Depends(require_official)]):
-    """Officers only: screening results are never shown to institutions (blind portal)."""
+    """Re-run screening: recalculate application validation using latest stored forensic findings."""
     app = get_application_for_user(db, app_id, current_user)
     return {"message": "Pre-screening complete", "data": validation_service.validate_application(db, app.id, current_user.id)}
+
+
+@router.post("/reprocess/{app_id}")
+def reprocess_and_rescreen(
+    app_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[User, Depends(require_official)],
+    mode: Literal["forensics", "full"] = Query("forensics", description="'forensics' updates forgery checks without OCR; 'full' reruns OCR, extraction, and forensics"),
+):
+    """Reprocess and rescreen: refresh document forensics/extraction from sealed originals, then recalculate validation."""
+    app = get_application_for_user(db, app_id, current_user)
+    reprocess_summary = document_service.reprocess_application_documents(db, app.id, user_id=current_user.id, mode=mode)
+    validation_summary = validation_service.validate_application(db, app.id, current_user.id)
+    return {
+        "message": "Documents reprocessed and application rescreened",
+        "reprocessing": reprocess_summary,
+        "data": validation_summary,
+    }
 
 
 @router.get("/report/{app_id}", response_model=ValidationReportResponse)

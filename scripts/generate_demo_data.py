@@ -73,6 +73,10 @@ def seed(reset: bool) -> None:
             result = validation_service.validate_application(db, app.id, user.id)
             print(f"{spec['number']} {spec['name']}: risk {result['risk_score']} | AI: {result['ai_recommendation']} | "
                   f"{result['critical_count']} critical, {result['warning_count']} warnings")
+        from app.services.synthetic_seed import seed_synthetic_institution
+        syn_app = seed_synthetic_institution(db)
+        if syn_app:
+            print(f"{syn_app.application_number} {syn_app.institution_name}: risk {syn_app.risk_score} | status {syn_app.status.value}")
     finally:
         db.close()
     if not demo_documents.lab_photos():

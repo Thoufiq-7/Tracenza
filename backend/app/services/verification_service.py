@@ -17,8 +17,11 @@ from app.core.storage import storage
 from app.ml.dates import parse_date, today
 from app.ml.qr_verifier import verify_qr
 from app.mock_authority.service import SourceUnavailable, authority_name
+from app.models.application import Application
 from app.models.document import Document, DocumentType
+from app.models.user import User, UserRole
 from app.models.verification import Verification, VerificationMethod, VerificationStatus
+from app.models.validation_result import ValidationResult
 from app.services.audit_service import audit_service
 from app.services.connectors import backoff_delay, get_connector
 from app.services.matching import compare_field
@@ -50,6 +53,8 @@ SOURCES: dict[DocumentType, dict[str, Any]] = {
     },
 }
 FINAL_STATUSES = {VerificationStatus.VERIFIED, VerificationStatus.MISMATCH, VerificationStatus.EXPIRED}
+TEST_OVERRIDE_ALLOWED_APPLICATIONS = frozenset({"AICTE-2026-SYN001"})
+TEST_OVERRIDE_BANNER = "TEST OVERRIDE – NOT LEGALLY VERIFIED"
 
 
 def _compare(spec: dict[str, Any], extracted: dict[str, Any], official: dict[str, Any]) -> list[dict[str, Any]]:
@@ -206,11 +211,157 @@ class VerificationService:
             latest[v.method] = v
         return list(latest.values())
 
+    @staticmethod
+    def is_authorized_test_override(app: Application | None, doc: Document | None) -> bool:
+        return (
+            app is not None
+            and doc is not None
+            and app.application_number in TEST_OVERRIDE_ALLOWED_APPLICATIONS
+            and doc.doc_type == DocumentType.AFFIDAVIT
+        )
+
+    def apply_affidavit_test_override(
+        self,
+        db: Session,
+        document_id: uuid.UUID,
+        admin_user: User,
+        reason: str,
+    ) -> Verification:
+        """Admin-only controlled test override strictly for AICTE-2026-SYN001's affidavit.
+
+        Sets VerificationStatus.TEST_ACCEPTED without fabricating registration numbers, modifying APH rules,
+        marking the affidavit as legally verified, or deleting prior validation/verification history.
+        """
+        if admin_user.role != UserRole.ADMIN:
+            raise PermissionError("Only Administrator accounts may apply a controlled test override.")
+        doc = db.query(Document).filter(Document.id == document_id).first()
+        if not doc:
+            raise ValueError("Document not found")
+        app = db.query(Application).filter(Application.id == doc.application_id).first()
+        if not app:
+            raise ValueError("Application not found")
+        if doc.doc_type != DocumentType.AFFIDAVIT:
+            raise ValueError("Controlled test override applies only to affidavit documents.")
+        if app.application_number not in TEST_OVERRIDE_ALLOWED_APPLICATIONS:
+            raise PermissionError(
+                f"Controlled test override is restricted exclusively to {', '.join(sorted(TEST_OVERRIDE_ALLOWED_APPLICATIONS))}."
+            )
+        clean_reason = (reason or "").strip()
+        if len(clean_reason) < 10:
+            raise ValueError("Override reason must be at least 10 characters.")
+
+        now = datetime.now(timezone.utc)
+        now_iso = now.isoformat()
+
+        latest = self.latest_by_method(doc)
+        non_override_prev = [
+            v for v in sorted(doc.verifications, key=lambda item: item.verified_at, reverse=True)
+            if v.status != VerificationStatus.TEST_ACCEPTED
+        ]
+        original_status = (
+            non_override_prev[0].status.value
+            if non_override_prev
+            else (latest[0].status.value if latest else "not_verified")
+        )
+
+        # Preserve original validation findings without overwriting prior snapshots
+        existing_override = (doc.extracted_data or {}).get("test_override") or {}
+        if existing_override.get("original_findings"):
+            original_findings = existing_override["original_findings"]
+        else:
+            doc_findings = (
+                db.query(ValidationResult)
+                .filter(
+                    ValidationResult.application_id == app.id,
+                    (ValidationResult.document_id == doc.id) | (ValidationResult.rule_code == "COMP-STAT-05"),
+                )
+                .all()
+            )
+            original_findings = [
+                {
+                    "id": str(f.id),
+                    "rule_code": f.rule_code,
+                    "check_type": f.check_type.value,
+                    "rag": f.rag,
+                    "finding": f.finding,
+                    "evidence": f.evidence,
+                }
+                for f in doc_findings
+                if not (f.details or {}).get("test_override")
+            ]
+
+        override_payload = {
+            "active": True,
+            "status": VerificationStatus.TEST_ACCEPTED.value,
+            "legally_verified": False,
+            "banner": TEST_OVERRIDE_BANNER,
+            "application_number": app.application_number,
+            "admin_id": str(admin_user.id),
+            "admin_email": admin_user.email,
+            "overridden_at": now_iso,
+            "reason": clean_reason,
+            "original_status": original_status,
+            "original_findings": original_findings,
+        }
+
+        verification = Verification(
+            document_id=doc.id,
+            method=VerificationMethod.API,
+            source_authority="Controlled Test Override (Synthetic Testing Only)",
+            status=VerificationStatus.TEST_ACCEPTED,
+            request_identifiers={
+                "application_number": app.application_number,
+                "doc_type": doc.doc_type.value,
+                "scope": "synthetic_testing_only",
+            },
+            source_response=override_payload,
+            field_comparison=[],
+            reason=f"{TEST_OVERRIDE_BANNER} | {clean_reason}",
+            attempts=1,
+            verified_at=now,
+        )
+        db.add(verification)
+
+        ext = dict(doc.extracted_data or {})
+        ext["test_override"] = override_payload
+        doc.extracted_data = ext
+        db.commit()
+        db.refresh(verification)
+        db.refresh(doc)
+
+        audit_service.log_event(
+            db=db,
+            action="AFFIDAVIT_TEST_OVERRIDE_APPLIED",
+            user_id=admin_user.id,
+            application_id=app.id,
+            actor_role=admin_user.role.value if hasattr(admin_user.role, "value") else str(admin_user.role),
+            details={
+                "application_number": app.application_number,
+                "document_id": str(doc.id),
+                "doc_type": doc.doc_type.value,
+                "verification_id": str(verification.id),
+                "verification_status": VerificationStatus.TEST_ACCEPTED.value,
+                "legally_verified": False,
+                "banner": TEST_OVERRIDE_BANNER,
+                "admin_id": str(admin_user.id),
+                "admin_email": admin_user.email,
+                "overridden_at": now_iso,
+                "reason": clean_reason,
+                "original_status": original_status,
+                "original_findings_count": len(original_findings),
+            },
+        )
+        return verification
+
     def needs_rerun(self, doc: Document) -> bool:
         current = self.latest_by_method(doc)
         if not current:
             return True
-        return any(v.status not in FINAL_STATUSES and v.status != VerificationStatus.MANUAL_REVIEW for v in current)
+        return any(
+            v.status not in FINAL_STATUSES
+            and v.status not in (VerificationStatus.MANUAL_REVIEW, VerificationStatus.TEST_ACCEPTED)
+            for v in current
+        )
 
 
 verification_service = VerificationService()

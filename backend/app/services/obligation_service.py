@@ -16,11 +16,13 @@ import logging
 from typing import Any
 import uuid
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.ml.dates import parse_date, today
 from app.models.application import Application, ApplicationStatus, WorkflowStage
 from app.models.document import Document
+from app.models.obligation_alert import ObligationAlert
 from app.services.audit_service import audit_service
 from app.services.notification_service import send_email
 
@@ -252,8 +254,27 @@ class ObligationService:
             "checked_at": datetime.now(timezone.utc).isoformat(),
         }
 
-    def dispatch_multichannel_alert(self, obligation: dict[str, Any]) -> dict[str, Any]:
-        """Dispatch notifications across Email, SMS, and WhatsApp alert queues."""
+    @staticmethod
+    def _alert_dedupe_key(obligation: dict[str, Any]) -> str:
+        due_part = "static" if obligation.get("obligation_type") == "mandatory_undertaking" else str(obligation.get("due_date", ""))
+        return f"{obligation['id']}:{obligation['status']}:{due_part}"
+
+    def dispatch_multichannel_alert(
+        self,
+        obligation: dict[str, Any],
+        db: Session | None = None,
+    ) -> dict[str, Any] | None:
+        """Dispatch notifications across Email, SMS, and WhatsApp alert queues.
+
+        When ``db`` is provided, checks and records a persisted ``ObligationAlert`` keyed by
+        (obligation_id, status, due_date) so repeated Celery Beat sweeps never spam duplicates.
+        """
+        dedupe_key = self._alert_dedupe_key(obligation)
+        if db is not None:
+            existing = db.query(ObligationAlert).filter(ObligationAlert.dedupe_key == dedupe_key).first()
+            if existing is not None:
+                return None
+
         title = obligation["title"]
         app_num = obligation["application_number"]
         inst_name = obligation["institution_name"]
@@ -301,38 +322,97 @@ class ObligationService:
             ],
         }
 
+        channels = {
+            "email": {"sent": email_sent, "to": recipient_email, "subject": email_subj},
+            "sms": {"sent": True, "to": recipient_phone, "message": sms_msg},
+            "whatsapp": {"sent": True, "to": recipient_phone, "payload": whatsapp_payload},
+        }
+        now_utc = datetime.now(timezone.utc)
         dispatch_record = {
             "obligation_id": obligation["id"],
+            "application_id": obligation["application_id"],
             "application_number": app_num,
+            "institution_name": inst_name,
+            "obligation_type": obligation["obligation_type"],
+            "status": obligation["status"],
+            "due_date": str(due),
             "title": title,
-            "dispatched_at": datetime.now(timezone.utc).isoformat(),
-            "channels": {
-                "email": {"sent": email_sent, "to": recipient_email, "subject": email_subj},
-                "sms": {"sent": True, "to": recipient_phone, "message": sms_msg},
-                "whatsapp": {"sent": True, "to": recipient_phone, "payload": whatsapp_payload},
-            },
+            "dispatched_at": now_utc.isoformat(),
+            "channels": channels,
         }
+
+        if db is not None:
+            alert_row = ObligationAlert(
+                dedupe_key=dedupe_key,
+                obligation_id=str(obligation["id"]),
+                application_id=uuid.UUID(str(obligation["application_id"])),
+                application_number=app_num,
+                institution_name=inst_name,
+                obligation_type=obligation["obligation_type"],
+                title=title,
+                status=obligation["status"],
+                due_date=str(due),
+                handbook_reference=ref,
+                channels=channels,
+                dispatched_at=now_utc,
+            )
+            try:
+                db.add(alert_row)
+                db.commit()
+            except IntegrityError:
+                db.rollback()
+                return None
+
         ALERT_DISPATCH_QUEUE.append(dispatch_record)
         if len(ALERT_DISPATCH_QUEUE) > 200:
             ALERT_DISPATCH_QUEUE.pop(0)
 
         return dispatch_record
 
+    def get_alert_history(self, db: Session, limit: int = 100) -> list[dict[str, Any]]:
+        """Read persisted obligation alerts from the database (survives worker restarts)."""
+        rows = (
+            db.query(ObligationAlert)
+            .order_by(ObligationAlert.dispatched_at.desc())
+            .limit(limit)
+            .all()
+        )
+        return [
+            {
+                "id": str(r.id),
+                "obligation_id": r.obligation_id,
+                "application_id": str(r.application_id),
+                "application_number": r.application_number,
+                "institution_name": r.institution_name,
+                "obligation_type": r.obligation_type,
+                "status": r.status,
+                "due_date": r.due_date,
+                "handbook_reference": r.handbook_reference,
+                "title": r.title,
+                "dispatched_at": r.dispatched_at.isoformat() if r.dispatched_at else None,
+                "channels": r.channels,
+            }
+            for r in rows
+        ]
+
     def periodic_obligation_sweep(self, db: Session) -> dict[str, Any]:
         """Periodic background sweep (invoked by Celery Beat or background scheduler).
-        Flags upcoming and overdue items and enqueues multi-channel alerts.
+        Flags upcoming and overdue items and enqueues deduplicated multi-channel alerts.
         """
         all_obs = self.get_all_obligations(db)
         alerts_dispatched = []
+        skipped_duplicates = 0
 
         for ob in all_obs:
             if ob["status"] in ("OVERDUE", "UPCOMING"):
-                # Dispatch multi-channel alert
-                record = self.dispatch_multichannel_alert(ob)
-                alerts_dispatched.append(record)
+                record = self.dispatch_multichannel_alert(ob, db=db)
+                if record is not None:
+                    alerts_dispatched.append(record)
+                else:
+                    skipped_duplicates += 1
 
         overdue_items = [o for o in all_obs if o["status"] == "OVERDUE"]
-        if overdue_items:
+        if alerts_dispatched:
             audit_service.log_event(
                 db=db,
                 action="OBLIGATION_SWEEP_EXECUTED",
@@ -340,6 +420,7 @@ class ObligationService:
                     "total_evaluated": len(all_obs),
                     "overdue_count": len(overdue_items),
                     "alerts_dispatched": len(alerts_dispatched),
+                    "skipped_duplicates": skipped_duplicates,
                     "overdue_obligation_ids": [o["id"] for o in overdue_items],
                 },
             )
@@ -349,6 +430,7 @@ class ObligationService:
             "overdue_flagged": len(overdue_items),
             "upcoming_flagged": sum(1 for o in all_obs if o["status"] == "UPCOMING"),
             "alerts_dispatched": len(alerts_dispatched),
+            "alerts_skipped_duplicate": skipped_duplicates,
             "dispatched_details": alerts_dispatched,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }

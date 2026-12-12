@@ -21,6 +21,12 @@
           "premises": "Techzone IV, Greater Noida 201318",
           "issue_date": "2023-07-01",
           "valid_until": "2028-06-30"
+        },
+        "FSA/2026/118": {
+          "holder": "Synthetic Institute of Technology",
+          "premises": "42 Knowledge Park Road, Madurai, Tamil Nadu - 625020",
+          "issue_date": "2026-08-15",
+          "valid_until": "2028-08-14"
         }
       }
     },
@@ -57,6 +63,12 @@
           "area_acres": 10.2,
           "survey_numbers": "77/4",
           "encumbrance": "Clear title"
+        },
+        "LSE/2026/047": {
+          "owner": "Synthetic Institute of Technology",
+          "area_acres": 4.5,
+          "survey_numbers": "SYN-MDU-101, SYN-MDU-102",
+          "encumbrance": "Registered 5-year institutional lease (2026-2031)"
         }
       }
     },
@@ -81,6 +93,12 @@
           "issue_date": "2026-06-01",
           "valid_until": "2027-05-31",
           "simulate": "pending"
+        },
+        "SPTU/AFF/2026/089": {
+          "institution": "Synthetic Institute of Technology",
+          "university": "South Peninsula Technical University",
+          "issue_date": "2026-06-20",
+          "valid_until": "2027-05-31"
         }
       }
     },
@@ -154,6 +172,25 @@
       "approved_intake": 240,
       "faculty_on_record": 48,
       "land_area_acres": 10.2,
+      "ter_payment": {
+        "2026-2027": "paid"
+      },
+      "previous_eoa": [
+        {
+          "year": "2025-2026",
+          "status": "approved"
+        }
+      ],
+      "open_deficiencies": []
+    },
+    "SYN-INST-001": {
+      "name": "Synthetic Institute of Technology",
+      "trust": "Synthetic Institute of Technology Trust",
+      "state": "Tamil Nadu",
+      "pincode": "625020",
+      "approved_intake": 300,
+      "faculty_on_record": 63,
+      "land_area_acres": 4.5,
       "ter_payment": {
         "2026-2027": "paid"
       },

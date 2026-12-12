@@ -13,6 +13,7 @@ import { AdminPage } from './pages/AdminPage';
 import { InstitutionHomePage } from './pages/InstitutionHomePage';
 import { NoticesPage } from './pages/NoticesPage';
 import { PortalApplicationPage } from './pages/PortalApplicationPage';
+import { DemoDocumentsPage } from './pages/DemoDocumentsPage';
 import type { UserRole } from './types';
 
 const Protected: React.FC<{ children: React.ReactNode; roles?: UserRole[] }> = ({ children, roles }) => {
@@ -43,12 +44,15 @@ export const App: React.FC = () => (
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/login/synthetic" element={<LoginPage presetInstitution="synthetic" />} />
+        <Route path="/synthetic/login" element={<Navigate to="/login/synthetic" replace />} />
         <Route path="/" element={<Protected><DashboardLayout /></Protected>}>
           <Route index element={<Home />} />
           <Route path="applications" element={<Protected roles={OFFICIALS}><ApplicationsPage /></Protected>} />
           <Route path="applications/:id" element={<ApplicationRoute />} />
           <Route path="notices" element={<Protected roles={['institution']}><NoticesPage /></Protected>} />
           <Route path="compliance" element={<CompliancePage />} />
+          <Route path="demo" element={<DemoDocumentsPage />} />
           <Route path="infrastructure" element={<Protected roles={OFFICIALS}><InfrastructurePage /></Protected>} />
           <Route path="audit" element={<Protected roles={OFFICIALS}><AuditPage /></Protected>} />
           <Route path="admin" element={<Protected roles={['admin']}><AdminPage /></Protected>} />

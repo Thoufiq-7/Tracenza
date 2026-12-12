@@ -1,0 +1,16 @@
+{
+  "expected": {
+    "DEMO-001": {"expected_rag": "green", "notes": "Valid 12.5 acre title deed"},
+    "DEMO-002": {"expected_rag": "green", "notes": "Valid fire NOC through 2027"},
+    "DEMO-003": {"expected_rag": "red", "notes": "Tampered whiteout PDF / expired NOC"},
+    "DEMO-004": {"expected_rag": "green", "notes": "Valid university affiliation NOC"},
+    "DEMO-005": {"expected_rag": "amber", "notes": "Expired university NOC"},
+    "DEMO-006": {"expected_rag": "green", "notes": "Building plan meets carpet area norms"},
+    "DEMO-007": {"expected_rag": "red", "notes": "Blueprint dimension mismatch"},
+    "DEMO-008": {"expected_rag": "green", "notes": "Compliant 72-faculty roster"},
+    "DEMO-009": {"expected_rag": "red", "notes": "Faculty shortfall / collusion"},
+    "DEMO-010": {"expected_rag": "green", "notes": "Valid notarised affidavit"},
+    "DEMO-011": {"expected_rag": "green", "notes": "Valid campus boundary GeoJSON"},
+    "DEMO-012": {"expected_rag": "red", "notes": "Placeholder lab photo lacks workstations"}
+  }
+}

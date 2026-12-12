@@ -73,11 +73,11 @@ export const SeverityPill: React.FC<{ severity: Severity }> = ({ severity }) => 
 );
 
 const VERIFICATION_TONE: Record<Verification['status'], string> = {
-  verified: 'emerald', mismatch: 'rose', expired: 'rose', pending: 'amber', unavailable: 'amber', manual_review: 'sky',
+  verified: 'emerald', mismatch: 'rose', expired: 'rose', pending: 'amber', unavailable: 'amber', manual_review: 'sky', test_accepted: 'amber',
 };
 const VERIFICATION_LABEL: Record<Verification['status'], string> = {
   verified: 'Verified', mismatch: 'Mismatch detected', expired: 'Expired', pending: 'Verification pending',
-  unavailable: 'Source unavailable', manual_review: 'Manual review required',
+  unavailable: 'Source unavailable', manual_review: 'Manual review required', test_accepted: 'TEST OVERRIDE – NOT LEGALLY VERIFIED',
 };
 export const VerificationPill: React.FC<{ status: Verification['status'] }> = ({ status }) => (
   <Pill tone={VERIFICATION_TONE[status]}>{VERIFICATION_LABEL[status]}</Pill>

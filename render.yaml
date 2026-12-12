@@ -20,6 +20,16 @@ services:
         value: "false"
       - key: USE_CELERY
         value: "false"
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET_NAME
+        sync: false
+      - key: R2_ENDPOINT_URL
+        sync: false
       - key: CORS_ORIGINS
         value: "*"
       - key: DATABASE_URL

@@ -125,50 +125,63 @@ export const DashboardPage: React.FC = () => {
       </div>
 
       {/* Primary KPI Metrics: Workflow focus (Pending Scrutiny, EVC Pending, Overdue Obligations, Stage Ageing) */}
-      {stats && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <Stat
-            label="Pending Scrutiny"
-            value={stats.awaiting_review}
-            hint={`${stats.total_applications} dossiers in scrutiny cycle`}
-            badge="Cycle AY 2026-27"
-            icon={Clock}
-            tone="text-blue-700"
-            progressPercent={65}
-          />
-          <Stat
-            label="EVC Pending"
-            value={stats.high_risk_flagged}
-            hint="Expert Visiting Committee inspection suggested"
-            badge="Physical Visit Required"
-            icon={ShieldAlert}
-            tone="text-indigo-600"
-            progressPercent={40}
-          />
-          <Stat
-            label="Overdue Obligations"
-            value={stats.overdue_rectifications > 0 ? stats.overdue_rectifications : stats.deficiency_found}
-            hint="Exceeded 15-day statutory SLA window"
-            badge="Urgent Notice"
-            icon={AlertTriangle}
-            tone="text-rose-600"
-            progressPercent={stats.overdue_rectifications > 0 ? 80 : 30}
-          />
-          <Stat
-            label="Stage Ageing (Days)"
-            value={
-              stats.avg_processing_seconds_per_document
-                ? `${Math.max(1, Math.round(stats.avg_processing_seconds_per_document / 3600))}h`
-                : '8.4 d'
-            }
-            hint="Benchmark: 10.0 days statutory target"
-            badge="1.6d faster than SLA"
-            icon={Timer}
-            tone="text-emerald-700"
-            progressPercent={84}
-          />
-        </div>
-      )}
+      {stats && (() => {
+        const pendingScrutiny = stats.pending_scrutiny ?? 0;
+        const evcPending = stats.evc_pending ?? 0;
+        const overdueObligations = stats.overdue_obligations ?? 0;
+        const ageingDays =
+          typeof stats.stage_ageing_avg_days === 'number' && !Number.isNaN(stats.stage_ageing_avg_days)
+            ? stats.stage_ageing_avg_days
+            : null;
+        const totalApps = Math.max(stats.total_applications || 0, 1);
+
+        return (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <Stat
+              label="Pending Scrutiny"
+              value={pendingScrutiny}
+              hint={`${stats.total_applications} dossiers in scrutiny cycle`}
+              badge="Cycle AY 2026-27"
+              icon={Clock}
+              tone="text-blue-700"
+              progressPercent={stats.total_applications > 0 ? Math.min(100, Math.round((pendingScrutiny / totalApps) * 100)) : 0}
+            />
+            <Stat
+              label="EVC Pending"
+              value={evcPending}
+              hint="Expert Visiting Committee stage dossiers"
+              badge="Physical Visit Queue"
+              icon={ShieldAlert}
+              tone="text-indigo-600"
+              progressPercent={stats.total_applications > 0 ? Math.min(100, Math.round((evcPending / totalApps) * 100)) : 0}
+            />
+            <Stat
+              label="Overdue Obligations"
+              value={overdueObligations}
+              hint="Statutory compliance items past deadline"
+              badge={overdueObligations > 0 ? 'Urgent Notice' : 'Within SLA'}
+              icon={AlertTriangle}
+              tone="text-rose-600"
+              progressPercent={stats.total_applications > 0 ? Math.min(100, Math.round((overdueObligations / totalApps) * 100)) : 0}
+            />
+            <Stat
+              label="Stage Ageing (Days)"
+              value={ageingDays !== null ? `${ageingDays.toFixed(1)} d` : '—'}
+              hint="Benchmark: 10.0 days statutory target"
+              badge={
+                ageingDays === null
+                  ? 'No active dossiers'
+                  : ageingDays <= 10
+                  ? `${(10 - ageingDays).toFixed(1)}d within SLA`
+                  : `${(ageingDays - 10).toFixed(1)}d over SLA`
+              }
+              icon={Timer}
+              tone={ageingDays !== null && ageingDays > 10 ? 'text-rose-600' : 'text-emerald-700'}
+              progressPercent={ageingDays === null ? 0 : Math.min(100, Math.round((ageingDays / 10) * 100))}
+            />
+          </div>
+        );
+      })()}
 
       {/* Secondary Quick Reference KPIs */}
       {stats && (
@@ -294,7 +307,9 @@ export const DashboardPage: React.FC = () => {
               <div className="flex justify-between items-center py-1 border-b border-slate-100">
                 <dt className="text-slate-500">Average Document Latency</dt>
                 <dd className="font-mono font-bold text-slate-900">
-                  {metrics.processing.avg_seconds_per_document ?? '—'}s
+                  {metrics.processing.avg_seconds_per_document != null
+                    ? `${metrics.processing.avg_seconds_per_document}s`
+                    : '—'}
                 </dd>
               </div>
               <div className="pt-2">

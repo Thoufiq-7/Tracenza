@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     # Background documents processed at once (1 keeps memory low on 512 MB hosts)
     MAX_CONCURRENT_PROCESSING: int = 1
 
-    # MinIO
+    # Storage Backend & MinIO
     MINIO_ENDPOINT: str = "localhost:9000"
     MINIO_ACCESS_KEY: str = "minio_admin"
     MINIO_SECRET_KEY: str = "minio_secret"
@@ -42,6 +42,16 @@ class Settings(BaseSettings):
     USE_MINIO: bool = True
     # Serve and store files strictly via MinIO (no local-disk fallback)
     REQUIRE_MINIO: bool = False
+
+    # Cloudflare R2 (S3-compatible private bucket via boto3)
+    R2_ACCOUNT_ID: str = ""
+    R2_ACCESS_KEY_ID: str = ""
+    R2_SECRET_ACCESS_KEY: str = ""
+    R2_BUCKET_NAME: str = ""
+    R2_ENDPOINT_URL: str = ""
+    USE_R2: bool = False
+    R2_PRESIGN_EXPIRY_SECONDS: int = 300
+    R2_TIMEOUT_SECONDS: int = 20
 
     # JWT Auth
     SECRET_KEY: str = DEFAULT_SECRET
@@ -90,6 +100,23 @@ class Settings(BaseSettings):
     def is_production(self) -> bool:
         return self.ENVIRONMENT.lower() == "production"
 
+    @property
+    def resolved_r2_endpoint(self) -> str:
+        if self.R2_ENDPOINT_URL.strip():
+            return self.R2_ENDPOINT_URL.strip().rstrip("/")
+        if self.R2_ACCOUNT_ID.strip():
+            return f"https://{self.R2_ACCOUNT_ID.strip()}.r2.cloudflarestorage.com"
+        return ""
+
+    @property
+    def has_r2_config(self) -> bool:
+        return bool(
+            self.R2_ACCESS_KEY_ID.strip()
+            and self.R2_SECRET_ACCESS_KEY.strip()
+            and self.R2_BUCKET_NAME.strip()
+            and self.resolved_r2_endpoint
+        )
+
 
 BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 IS_WORKERS = sys.platform == "emscripten" or os.environ.get("CLOUDFLARE_WORKERS", "").lower() in ("1", "true")
@@ -104,7 +131,21 @@ if settings.DATABASE_URL.startswith("sqlite:///./"):
     else:
         settings.DATABASE_URL = "sqlite:///" + os.path.join(BACKEND_DIR, rel_db).replace("\\", "/")
 
-if settings.SECRET_KEY == DEFAULT_SECRET:
-    if settings.is_production:
+def validate_production_config(cfg: Settings, is_workers: bool = False) -> None:
+    """Fail safely when required persistent production configuration is missing."""
+    if not cfg.is_production:
+        return
+    if cfg.SECRET_KEY == DEFAULT_SECRET:
         raise RuntimeError("SECRET_KEY must be set in production")
+    if not is_workers:
+        if cfg.DATABASE_URL.startswith("sqlite"):
+            raise RuntimeError("SQLite is not permitted in production; configure a persistent PostgreSQL DATABASE_URL.")
+        if not cfg.USE_MINIO and not cfg.has_r2_config:
+            raise RuntimeError("Local ephemeral storage is not permitted in production; configure Cloudflare R2 or MinIO/S3.")
+    if cfg.USE_CELERY and not cfg.REDIS_URL:
+        raise RuntimeError("REDIS_URL must be configured when USE_CELERY=true in production.")
+
+
+if settings.SECRET_KEY == DEFAULT_SECRET and not settings.is_production:
     logger.warning("Using the default development SECRET_KEY. Set SECRET_KEY before deploying.")
+validate_production_config(settings, IS_WORKERS)

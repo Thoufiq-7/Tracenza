@@ -23,6 +23,9 @@ import type {
   TriageQueueItem,
   CustodyReport,
   GraphView,
+  DemoDocumentListResponse,
+  DemoDocumentItem,
+  DemoDocumentRunStatus,
 } from '../types';
 
 const getRawApiBase = (): string => {
@@ -131,6 +134,8 @@ export const triageApi = {
   bundle: async (id: string): Promise<TriageBundle> => (await api.get(`/triage/${id}`)).data,
   review: async (appId: string, findingId: string, decision: 'confirmed' | 'overridden', reason: string) =>
     (await api.post(`/triage/${appId}/findings/${findingId}/review`, { decision, reason })).data,
+  transitionStage: async (appId: string, stage: string, reason: string, committee_notes?: string) =>
+    (await api.post(`/triage/${appId}/stage`, { stage, reason, committee_notes })).data,
   graph: async (id: string): Promise<GraphView> => (await api.get(`/triage/${id}/graph`)).data,
 };
 
@@ -157,11 +162,15 @@ export const documentsApi = {
 
 export const validationApi = {
   trigger: async (appId: string) => (await api.post(`/validation/trigger/${appId}`)).data,
+  reprocess: async (appId: string, mode: 'forensics' | 'full' = 'forensics') =>
+    (await api.post(`/validation/reprocess/${appId}`, null, { params: { mode } })).data,
   getReport: async (appId: string): Promise<ValidationReport> => (await api.get(`/validation/report/${appId}`)).data,
 };
 
 export const verificationApi = {
   trigger: async (docId: string): Promise<Verification[]> => (await api.post(`/verification/trigger/${docId}`)).data,
+  applyAffidavitTestOverride: async (docId: string, reason: string) =>
+    (await api.post(`/verification/test-override/affidavit/${docId}`, { reason })).data,
   getStatus: async (docId: string): Promise<Verification[]> => (await api.get(`/verification/status/${docId}`)).data,
   sources: async () => (await api.get('/verification/sources')).data,
 };
@@ -215,6 +224,21 @@ export const adminApi = {
   setOutage: async (enabled: boolean) => (await api.post('/admin/simulated-sources/outage', { enabled })).data,
   purge: async (dryRun: boolean, retentionDays?: number) =>
     (await api.post('/admin/retention/purge', null, { params: { dry_run: dryRun, retention_days: retentionDays } })).data,
+};
+
+export const demoApi = {
+  list: async (params?: { category?: string; scenario?: string }): Promise<DemoDocumentListResponse> =>
+    (await api.get('/demo/documents', { params })).data,
+  get: async (id: string): Promise<DemoDocumentItem & { storage_backend: string; latest_run?: DemoDocumentRunStatus | null }> =>
+    (await api.get(`/demo/documents/${id}`)).data,
+  downloadInfo: async (id: string): Promise<{ mode: string; filename: string; content_type: string; download_url?: string; expires_in?: number }> =>
+    (await api.get(`/demo/documents/${id}/download`)).data,
+  downloadStreamBlob: async (id: string): Promise<Blob> =>
+    (await api.get(`/demo/documents/${id}/download`, { params: { stream: true }, responseType: 'blob' })).data,
+  load: async (id: string): Promise<DemoDocumentRunStatus> =>
+    (await api.post(`/demo/documents/${id}/load`)).data,
+  status: async (id: string, runId?: string): Promise<DemoDocumentRunStatus> =>
+    (await api.get(`/demo/documents/${id}/status`, { params: runId ? { run_id: runId } : undefined })).data,
 };
 
 export default api;

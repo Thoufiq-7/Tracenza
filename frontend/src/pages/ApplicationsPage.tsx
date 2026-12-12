@@ -5,14 +5,16 @@ import { applicationsApi, triageApi } from '../api/client';
 import type { Application, TriageQueueItem } from '../types';
 import { Spinner } from '../components/ui';
 
-// Deterministic AICTE stage mapping based on recommendation and status
+// Deterministic AICTE stage mapping prioritizing persisted pipeline stage
 const getStageLabel = (app: Application) => {
   if (app.status === 'approved') return { label: 'Approval Granted (EoA)', tone: 'emerald' };
   if (app.status === 'rejected') return { label: 'Hearing Closed / SAC', tone: 'rose' };
+  if (app.stage === 'EVC') return { label: 'Expert Visiting Committee (EVC)', tone: 'amber' };
+  if (app.stage === 'SAC_SHC') return { label: 'SAC / Standing Hearing (SAC_SHC)', tone: 'amber' };
+  if (app.stage === 'FINAL_REVIEW') return { label: 'Final Bureau Review', tone: 'blue' };
   if (app.status === 'deficiency_found') return { label: 'Hearing & Grievance Scrutiny', tone: 'amber' };
-  if (app.ai_recommendation === 'physical_inspection_suggested') return { label: 'Expert Visiting Committee (EVC)', tone: 'indigo' };
-  if (app.category === 'new_institution') return { label: 'Land & Building Scrutiny', tone: 'sky' };
-  return { label: 'Scrutiny Committee (Level 2)', tone: 'blue' };
+  if (app.ai_recommendation === 'physical_inspection_suggested') return { label: 'Expert Visiting Committee (EVC)', tone: 'amber' };
+  return { label: 'Scrutiny Committee (SCRUTINY)', tone: 'blue' };
 };
 
 const getComplianceBadge = (item?: TriageQueueItem, riskScore: number = 0) => {
@@ -155,7 +157,7 @@ export const ApplicationsPage: React.FC = () => {
                           <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-500 font-mono">
                             <span className="font-bold text-blue-700">{a.application_number}</span>
                             <span>•</span>
-                            <span>PID: {a.permanent_id || '1-94820194'}</span>
+                            <span>PID: {a.permanent_id || 'Unassigned'}</span>
                           </div>
                         </div>
                       </td>

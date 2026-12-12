@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, Play, Gavel, Lock, Columns2, ShieldCheck, Network, Map as MapIcon, ScrollText, Bell, FileSearch, Hash,
-  ChevronDown, ChevronUp, ShieldAlert, Stamp, CheckCircle2, XCircle, Compass,
+  ArrowLeft, Play, RefreshCw, Gavel, Lock, Columns2, ShieldCheck, Network, Map as MapIcon, ScrollText, Bell, FileSearch, Hash,
+  ChevronDown, ChevronUp, ShieldAlert, Stamp, CheckCircle2, XCircle, Compass, AlertTriangle, ArrowRightLeft,
 } from 'lucide-react';
-import { applicationsApi, auditApi, documentsApi, errorMessage, notificationsApi, triageApi, validationApi } from '../api/client';
+import { applicationsApi, auditApi, documentsApi, errorMessage, notificationsApi, triageApi, validationApi, verificationApi } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import type {
   AuditEntry, Box, CustodyReport, DocumentDetail, GraphView, NotificationItem, RuleOutcome, TriageBundle, TriageDocument, TriageFinding,
 } from '../types';
@@ -22,6 +23,8 @@ const worst = (rags: (string | null | undefined)[]) => rags.filter(Boolean).sort
 /** Triage & Human Console (officers only): data from PostgreSQL, watermarked files from MinIO. */
 export const ApplicationDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const [bundle, setBundle] = useState<TriageBundle | null>(null);
   const [notices, setNotices] = useState<NotificationItem[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
@@ -31,6 +34,8 @@ export const ApplicationDetailPage: React.FC = () => {
   const [error, setError] = useState('');
   const [deciding, setDeciding] = useState(false);
   const [clarifying, setClarifying] = useState(false);
+  const [routingStage, setRoutingStage] = useState(false);
+  const [showAffidavitOverrideModal, setShowAffidavitOverrideModal] = useState(false);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -59,6 +64,9 @@ export const ApplicationDetailPage: React.FC = () => {
   const app = bundle.application;
   const decided = app.status === 'approved' || app.status === 'rejected';
   const hasBoundary = bundle.documents.some((d) => d.doc_type === 'campus_boundary');
+  const evcElig = bundle.pipeline_state?.evc_eligibility;
+  const affidavitDoc = bundle.documents.find((d) => d.doc_type === 'affidavit');
+  const canShowAdminAffidavitOverride = isAdmin && app.application_number === 'AICTE-2026-SYN001' && Boolean(affidavitDoc);
   const tabs: { key: Tab; label: string; icon: React.ElementType; show?: boolean }[] = [
     { key: 'review', label: 'Split-screen review', icon: Columns2 },
     { key: 'radar', label: 'Dependency Radar', icon: Compass },
@@ -104,11 +112,89 @@ export const ApplicationDetailPage: React.FC = () => {
             <ShieldAlert className="w-4 h-4 shrink-0" />Approval blocked: {bundle.approval_blockers.join('; ')}.
           </p>
         )}
+        {evcElig?.test_override_applied && (
+          <div className="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">TEST OVERRIDE – NOT LEGALLY VERIFIED</p>
+                <p className="text-[11px] text-amber-900">
+                  Affidavit status: <span className="font-mono font-semibold">TEST_ACCEPTED</span> (strictly scoped to AICTE-2026-SYN001 EVC workflow testing; APH rules and human EVC inspection requirements remain intact).
+                </p>
+              </div>
+            </div>
+            <Pill tone="amber">EVC Checklist: {evcElig.evc_checklist.length} items</Pill>
+          </div>
+        )}
+        {bundle.pipeline_state && (
+          <div className="mt-3 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-slate-700">Pipeline Stage:</span>
+                <Pill tone={bundle.pipeline_state.current_stage === 'EVC' ? 'amber' : 'indigo'}>{bundle.pipeline_state.current_stage}</Pill>
+                <span className="text-slate-400">·</span>
+                <span className="text-slate-600">Recommended: <span className="font-mono font-semibold text-slate-800">{bundle.pipeline_state.recommended_stage}</span></span>
+                {evcElig && (
+                  <Pill tone={evcElig.eligible ? (evcElig.test_override_applied ? 'amber' : 'emerald') : 'rose'}>
+                    {evcElig.eligible
+                      ? (evcElig.test_override_applied ? 'EVC Eligible (Test Override)' : 'EVC Eligible')
+                      : 'EVC Blocked'}
+                  </Pill>
+                )}
+              </div>
+              {!decided && app.status !== 'draft' && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {canShowAdminAffidavitOverride && (
+                    <Button variant="secondary" onClick={() => setShowAffidavitOverrideModal(true)}>
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                      {evcElig?.test_override_applied ? 'Affidavit Test Override Active' : 'Admin Test Override (Affidavit)'}
+                    </Button>
+                  )}
+                  <Button variant="secondary" onClick={() => setRoutingStage(true)}>
+                    <ArrowRightLeft className="w-3.5 h-3.5" />Route Stage
+                  </Button>
+                </div>
+              )}
+            </div>
+            {evcElig && (
+              <details className="text-[11px] text-slate-600">
+                <summary className="cursor-pointer font-semibold text-slate-700">
+                  EVC Eligibility &amp; Generated Checklist ({evcElig.evc_checklist.length} items)
+                </summary>
+                <div className="mt-2 grid md:grid-cols-2 gap-2">
+                  <ul className="space-y-1">
+                    {evcElig.evc_checklist.map((item) => (
+                      <li key={item.item_code} className="p-2 rounded-lg bg-white border border-slate-200">
+                        <span className="font-mono text-[10px] text-indigo-700 font-semibold">{item.item_code}</span> · <span className="font-semibold text-slate-800">{item.title}</span>
+                        {item.notes && <p className="text-[10px] text-slate-500 mt-0.5">{item.notes}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="space-y-1.5">
+                    {evcElig.blocking_reasons.length > 0 && (
+                      <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800">
+                        <p className="font-semibold">Blocking items ({evcElig.blocking_reasons.length})</p>
+                        <ul className="list-disc pl-4 mt-0.5">{evcElig.blocking_reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>
+                      </div>
+                    )}
+                    {evcElig.test_overridden_checks.length > 0 && (
+                      <div className="p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
+                        <p className="font-semibold">Test-overridden EVC checks (SYN001 only)</p>
+                        <ul className="list-disc pl-4 mt-0.5">{evcElig.test_overridden_checks.map((r, i) => <li key={i}>{r}</li>)}</ul>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </details>
+            )}
+          </div>
+        )}
         <div className="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <AdvisoryNote />
           {!decided && app.status !== 'draft' && (
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => run('screen', () => validationApi.trigger(app.id))} busy={busy === 'screen'}><Play className="w-3.5 h-3.5" />Re-run screening</Button>
+              <Button onClick={() => run('reprocess', () => validationApi.reprocess(app.id))} busy={busy === 'reprocess'} title="Re-run forensic analysis from stored originals and recalculate screening"><RefreshCw className="w-3.5 h-3.5" />Reprocess &amp; rescreen</Button>
               <Button onClick={() => setClarifying(true)} disabled={bundle.clarification_candidates.length === 0} title="Send amber items to the institution, encrypted">
                 <Lock className="w-3.5 h-3.5" />Request clarification ({bundle.clarification_candidates.length})
               </Button>
@@ -130,7 +216,7 @@ export const ApplicationDetailPage: React.FC = () => {
       {tab === 'review' && <SplitReview bundle={bundle} onReviewed={load} />}
       {tab === 'radar' && <DependencyRadar bundle={bundle} />}
       {tab === 'rules' && <RulesTable rules={bundle.rules} />}
-      {tab === 'evidence' && <DocumentReview documents={(app.documents || [])} isOfficial />}
+      {tab === 'evidence' && <DocumentReview documents={(app.documents || [])} isOfficial applicationNumber={app.application_number} onChanged={load} />}
       {tab === 'graph' && <GraphPanel appId={app.id} />}
       {tab === 'spatial' && <SpatialPanel docs={bundle.documents} />}
       {tab === 'notices' && <OfficerNotices notices={notices} />}
@@ -138,6 +224,10 @@ export const ApplicationDetailPage: React.FC = () => {
 
       {deciding && <DecisionModal bundle={bundle} onClose={() => setDeciding(false)} onDone={() => { setDeciding(false); load(); }} />}
       {clarifying && <ClarificationModal bundle={bundle} onClose={() => setClarifying(false)} onDone={() => { setClarifying(false); setTab('notices'); load(); }} />}
+      {routingStage && <StageRouteModal bundle={bundle} onClose={() => setRoutingStage(false)} onDone={() => { setRoutingStage(false); load(); }} />}
+      {showAffidavitOverrideModal && affidavitDoc && (
+        <AffidavitOverrideModal doc={affidavitDoc} onClose={() => setShowAffidavitOverrideModal(false)} onDone={() => { setShowAffidavitOverrideModal(false); load(); }} />
+      )}
     </div>
   );
 };
@@ -259,6 +349,50 @@ const DocumentPane: React.FC<{ doc: TriageDocument }> = ({ doc }) => {
           </div>
         )}
       </div>
+      {Array.isArray(detail?.extracted_data?.pages) && detail.extracted_data.pages.length > 0 && (
+        <div className="p-3 rounded-xl border border-slate-200 bg-white text-[11px] space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-slate-800">
+              Page-by-page extraction ({detail.extracted_data.total_pages || detail.extracted_data.pages.length} page(s))
+            </span>
+            <span className="text-[10px] font-mono text-slate-500">
+              Showing Page {page + 1}
+            </span>
+          </div>
+          {(() => {
+            const pg = detail.extracted_data.pages.find((p: any) => Number(p.page_number) === page + 1) || detail.extracted_data.pages[page];
+            if (!pg) return null;
+            const pageFields = Object.entries(pg.extracted_fields || {}).filter(
+              ([fk, fv]) => !fk.endsWith('_iso') && fk !== 'detected_dates' && fk !== 'pincodes' && fv !== null && fv !== undefined && typeof fv !== 'object',
+            );
+            return (
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Pill tone={pg.status === 'failed' ? 'rose' : pg.ocr_used ? 'amber' : 'slate'}>
+                    {pg.status === 'failed' ? 'Extraction failed' : pg.ocr_used ? `OCR (${pg.engine})` : 'Native PDF'}
+                  </Pill>
+                  <span className="text-[10px] text-slate-400 font-mono">{pg.char_count ?? 0} chars</span>
+                </div>
+                {pg.error && <p className="text-rose-700">{pg.error}</p>}
+                {pageFields.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {pageFields.map(([fk, fv]) => (
+                      <span key={fk} className="text-[10px] bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5 text-slate-700">
+                        <span className="font-mono text-slate-400">{fk}:</span> {String(fv)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {pg.extracted_text && (
+                  <pre className="text-[10px] font-mono bg-slate-50 border border-slate-200 rounded-lg p-2 text-slate-600 whitespace-pre-wrap max-h-28 overflow-y-auto">
+                    {pg.extracted_text}
+                  </pre>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+      )}
     </div>
   );
 };
@@ -304,9 +438,21 @@ const FindingCard: React.FC<{ f: TriageFinding; appId: string; onReviewed: () =>
       </div>
       <div className="flex flex-wrap items-center gap-1.5 mt-1">
         <Pill>{f.check_type}</Pill>
+        {f.details?.test_override && <Pill tone="amber">TEST OVERRIDE – NOT LEGALLY VERIFIED</Pill>}
+        {f.details?.test_override_context && <Pill tone="amber">{f.details.test_override_context.banner}</Pill>}
         {f.rag === 'amber' && f.actionable_by && <Pill tone="amber">{ACTOR[f.actionable_by]}</Pill>}
         <span className="text-[10px] text-slate-500">confidence {Math.round(f.confidence * 100)}%</span>
       </div>
+      {Array.isArray(f.details?.original_findings) && f.details.original_findings.length > 0 && (
+        <div className="mt-1.5 p-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+          <p className="font-semibold">Preserved original validation findings ({f.details.original_findings.length})</p>
+          <ul className="list-disc pl-4 mt-0.5 space-y-0.5">
+            {f.details.original_findings.map((of: any, idx: number) => (
+              <li key={idx}><span className="font-mono font-bold">[{String(of.rag || '').toUpperCase()}]</span> {of.finding}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {f.evidence && (
         <>
           <button onClick={() => setOpen(!open)} className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 mt-1.5 inline-flex items-center gap-1 cursor-pointer">
@@ -625,6 +771,112 @@ const ClarificationModal: React.FC<{ bundle: TriageBundle; onClose: () => void; 
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" busy={busy} disabled={selected.size === 0 || notes.trim().length < 5} onClick={submit}><Lock className="w-3.5 h-3.5" />Encrypt & send ({selected.size})</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+};
+
+const StageRouteModal: React.FC<{ bundle: TriageBundle; onClose: () => void; onDone: () => void }> = ({ bundle, onClose, onDone }) => {
+  const recommended = bundle.pipeline_state?.recommended_stage || 'EVC';
+  const [stage, setStage] = useState<string>(recommended);
+  const [reason, setReason] = useState('Routing application to Expert Visiting Committee for synthetic EVC workflow verification.');
+  const [notes, setNotes] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const submit = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await triageApi.transitionStage(bundle.application.id, stage, reason.trim(), notes.trim() || undefined);
+      onDone();
+    } catch (e) {
+      setError(errorMessage(e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title="Route Application Pipeline Stage" onClose={onClose}>
+      <div className="space-y-3 text-xs">
+        <p className="text-slate-600">
+          Recommended stage: <span className="font-mono font-bold text-slate-900">{recommended}</span> — {bundle.pipeline_state?.recommendation_reason}
+        </p>
+        <div>
+          <label className="label" htmlFor="stage-select">Target Stage</label>
+          <select id="stage-select" className="input" value={stage} onChange={(e) => setStage(e.target.value)}>
+            <option value="SCRUTINY">SCRUTINY</option>
+            <option value="EVC">EVC (Expert Visiting Committee)</option>
+            <option value="SAC_SHC">SAC_SHC (Standing Appeals / Hearing)</option>
+            <option value="FINAL_REVIEW">FINAL_REVIEW</option>
+          </select>
+        </div>
+        <div>
+          <label className="label" htmlFor="stage-reason">Audit Reason (min 10 characters)</label>
+          <textarea id="stage-reason" rows={3} className="input" value={reason} onChange={(e) => setReason(e.target.value)} />
+        </div>
+        <div>
+          <label className="label" htmlFor="stage-notes">Committee Notes (optional)</label>
+          <textarea id="stage-notes" rows={2} className="input" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </div>
+        {error && <p className="text-rose-600" role="alert">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" busy={busy} disabled={reason.trim().length < 10} onClick={submit}>
+            <ArrowRightLeft className="w-3.5 h-3.5" />Confirm Stage Transition
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+};
+
+const AffidavitOverrideModal: React.FC<{ doc: TriageDocument; onClose: () => void; onDone: () => void }> = ({ doc, onClose, onDone }) => {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const submit = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await verificationApi.applyAffidavitTestOverride(doc.id, reason.trim());
+      onDone();
+    } catch (e) {
+      setError(errorMessage(e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title="Admin Controlled Test Override (AICTE-2026-SYN001 Affidavit)" onClose={onClose}>
+      <div className="space-y-3 text-xs">
+        <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 space-y-1">
+          <p className="font-bold">TEST OVERRIDE – NOT LEGALLY VERIFIED</p>
+          <p>
+            Applies status <span className="font-mono font-semibold">TEST_ACCEPTED</span> solely to{' '}
+            <span className="font-semibold">{doc.filename}</span> for EVC automation testing on{' '}
+            <span className="font-mono font-semibold">AICTE-2026-SYN001</span>. APH rules and original validation findings remain preserved.
+          </p>
+        </div>
+        <div>
+          <label className="label" htmlFor="override-reason">Override Reason (required, min 10 chars)</label>
+          <textarea
+            id="override-reason"
+            rows={3}
+            className="input"
+            placeholder="e.g. Controlled synthetic EVC automation test for AICTE-2026-SYN001"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </div>
+        {error && <p className="text-rose-600" role="alert">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" busy={busy} disabled={reason.trim().length < 10} onClick={submit}>
+            Apply TEST_ACCEPTED Override
+          </Button>
         </div>
       </div>
     </Modal>

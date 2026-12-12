@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import api_router
 from app.core import request_context
-from app.core.config import settings
+from app.core.config import IS_WORKERS, settings
 from app.core.database import SessionLocal, sync_schema
 from app.core.security import hash_password, verify_password
 from app.mock_authority.service import router as mock_authority_router
@@ -27,15 +27,18 @@ DEMO_USERS = [
     ("principal@apex.edu.in", "apex123", "Dr. S. K. Ramanathan (Principal)", UserRole.INSTITUTION, "Apex Institute of Technology & Engineering"),
     ("principal@zenith.edu.in", "zenith123", "Dr. R. Malhotra (Director)", UserRole.INSTITUTION, "Zenith College of Engineering & Research"),
     ("principal@crescent.edu.in", "crescent123", "Dr. A. Fernandes (Principal)", UserRole.INSTITUTION, "Crescent Institute of Technology"),
+    ("principal@synthetic.edu.in", "synthetic123", "Dr. S. Venkatesh (Principal)", UserRole.INSTITUTION, "Synthetic Institute of Technology"),
 ]
 
 
 def init_db():
+    from app.core.storage import storage
+    storage._require()
     sync_schema()
     db = SessionLocal()
     try:
         seed_demo = os.getenv("SEED_DEMO", "true").lower() in ("true", "1", "yes")
-        if seed_demo or not settings.is_production:
+        if not settings.is_production and seed_demo:
             for email, password, name, role, inst in DEMO_USERS:
                 user = db.query(User).filter(User.email == email).first()
                 if user is None:
@@ -45,6 +48,23 @@ def init_db():
                     user.hashed_password = hash_password(password)
             db.commit()
         compliance_service.seed_default_rules(db)
+        if not settings.is_production and seed_demo and not IS_WORKERS and settings.ENVIRONMENT.lower() != "test":
+            from app.services.synthetic_seed import seed_synthetic_institution
+            seed_synthetic_institution(db)
+        if not settings.USE_CELERY:
+            from app.models.demo_document_run import DemoDocumentRun
+            from app.models.document import Document, DocumentStatus
+            stalled = db.query(Document).filter(Document.status == DocumentStatus.PROCESSING).all()
+            for doc in stalled:
+                doc.status = DocumentStatus.FAILED
+                doc.processing_stage = "interrupted_by_restart"
+            stalled_runs = db.query(DemoDocumentRun).filter(DemoDocumentRun.status == "processing").all()
+            for run in stalled_runs:
+                run.status = "failed"
+                run.verification_outcome = "failed"
+                run.error_message = "Processing interrupted by service restart; please retry."
+            if stalled or stalled_runs:
+                db.commit()
     finally:
         db.close()
 
@@ -76,7 +96,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
-    allow_origin_regex=r"^https://.*(\.vercel\.app|\.onrender\.com)$",
+    allow_origin_regex=None if settings.is_production else r"^https://.*(\.vercel\.app|\.onrender\.com)$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -121,7 +141,7 @@ def health_check():
             "authority_connector": "http" if settings.AUTHORITY_API_URL else "in-process-mock",
             "engines": _engines(),
             "graph": _graph_backend(), "geodata_provider": settings.GEODATA_PROVIDER,
-            "storage": "minio" if _storage_client() else "local-disk"}
+            "storage": _storage_backend()}
 
 
 def _graph_backend() -> str:
@@ -129,9 +149,9 @@ def _graph_backend() -> str:
     return graph_service.backend
 
 
-def _storage_client():
+def _storage_backend() -> str:
     from app.core.storage import storage
-    return storage.client
+    return storage.backend_name
 
 
 @app.get("/")

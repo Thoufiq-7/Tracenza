@@ -28,7 +28,7 @@ from app.services.compliance_service import compliance_service
 from app.services.matching import compare_field
 from app.services.records_service import records_service
 from app.services.rule_engine import AMBER, GREEN, RED
-from app.services.verification_service import verification_service
+from app.services.verification_service import TEST_OVERRIDE_BANNER, verification_service
 
 logger = logging.getLogger(__name__)
 
@@ -137,12 +137,24 @@ class ValidationService:
                      else CheckType.COMPLIANCE)
             field = fact.split(".")[-1] if fact.startswith("docs.") else None
             loc = ((doc.extracted_data or {}).get("field_locations") or {}).get(field.replace("_iso", "")) if doc and field else None
+            details_obj: dict[str, Any] = {"rule": o, "boxes": [loc] if loc and "x" in loc else []}
+            if o["rule_code"] == "COMP-STAT-05" and doc and verification_service.is_authorized_test_override(app, doc):
+                override_info = (doc.extracted_data or {}).get("test_override") or {}
+                if override_info.get("active"):
+                    details_obj["test_override_context"] = {
+                        "banner": TEST_OVERRIDE_BANNER,
+                        "status": "test_accepted",
+                        "legally_verified": False,
+                        "admin_id": override_info.get("admin_id"),
+                        "overridden_at": override_info.get("overridden_at"),
+                        "reason": override_info.get("reason"),
+                    }
             out.append(_finding(
                 app, check, o["rag"], f"{o['title']}: {o['message']}",
                 evidence=(f"Rule {o['rule_code']} v{o['rule_version']}. " + " | ".join(o.get("trace") or [])
                           + (f" (source: {doc.original_filename})" if doc else "")),
                 document=doc, fix_hint=o.get("fix_hint"), rule=o, actionable_by=o.get("actionable_by") or "officer",
-                details={"rule": o, "boxes": [loc] if loc and "x" in loc else []},
+                details=details_obj,
                 confidence=1.0,
             ))
         return out
@@ -169,6 +181,16 @@ class ValidationService:
                                     evidence=custody.get("note"), document=d, actionable_by="system"))
 
             forensics = data.get("forensics") or {}
+            checks_run = forensics.get("checks_run") or []
+            if forensics.get("status") in ("detector_unavailable", "error") or any(
+                str(c).startswith("skipped_") or c == "error" for c in checks_run
+            ):
+                out.append(_finding(
+                    app, CheckType.FORGERY, AMBER,
+                    f"{d.original_filename}: automated forensics unavailable — verify manually",
+                    evidence=", ".join(str(c) for c in checks_run) or forensics.get("status"),
+                    document=d, actionable_by="officer",
+                ))
             if forensics.get("is_suspected"):
                 indicators = forensics.get("indicators", [])
                 out.append(_finding(
@@ -194,6 +216,15 @@ class ValidationService:
                                     evidence=cls["mismatch"], document=d, actionable_by="institution",
                                     fix_hint=f"Upload the {d.doc_type.value.replace('_', ' ')} in this slot."))
             ocr = data.get("ocr") or {}
+            failed_pages = ocr.get("failed_pages") or []
+            if failed_pages:
+                out.append(_finding(
+                    app, CheckType.COMPLETENESS, AMBER,
+                    f"{d.original_filename}: page(s) {', '.join(str(p) for p in failed_pages)} failed text extraction — verify manually",
+                    evidence=f"Failed pages: {failed_pages} of {data.get('total_pages') or d.page_count}",
+                    document=d, actionable_by="officer",
+                    details={"failed_pages": failed_pages},
+                ))
             if ocr and ocr.get("confidence", 1) < 0.6 and d.doc_type not in (DocumentType.LAB_PHOTO, DocumentType.CAMPUS_BOUNDARY):
                 out.append(_finding(app, CheckType.COMPLETENESS, AMBER, f"{d.original_filename} is not legible enough to read",
                                     evidence=f"OCR engine {ocr.get('engine')}, confidence {ocr.get('confidence', 0):.0%}",
@@ -231,6 +262,41 @@ class ValidationService:
         for d in docs:
             for v in verification_service.latest_by_method(d):
                 if v.status == VerificationStatus.VERIFIED:
+                    continue
+                if v.status == VerificationStatus.TEST_ACCEPTED:
+                    if not verification_service.is_authorized_test_override(app, d):
+                        out.append(_finding(
+                            app, CheckType.VERIFICATION, RED,
+                            f"{d.original_filename}: unauthorized TEST_ACCEPTED status detected",
+                            evidence="Controlled test override is restricted exclusively to AICTE-2026-SYN001 affidavit.",
+                            document=d, actionable_by="officer", confidence=1.0,
+                        ))
+                    else:
+                        resp = v.source_response or {}
+                        out.append(_finding(
+                            app, CheckType.VERIFICATION, GREEN,
+                            f"{d.original_filename}: {TEST_OVERRIDE_BANNER} (TEST_ACCEPTED)",
+                            evidence=(
+                                f"Controlled test override applied by {resp.get('admin_email') or resp.get('admin_id')} "
+                                f"at {resp.get('overridden_at')}. Reason: {resp.get('reason')}. "
+                                f"Preserved original verification status: {resp.get('original_status')}."
+                            ),
+                            document=d, actionable_by="system", confidence=1.0,
+                            details={
+                                "verification_id": str(v.id),
+                                "method": v.method.value,
+                                "status": v.status.value,
+                                "test_override": True,
+                                "legally_verified": False,
+                                "banner": TEST_OVERRIDE_BANNER,
+                                "admin_id": resp.get("admin_id"),
+                                "admin_email": resp.get("admin_email"),
+                                "overridden_at": resp.get("overridden_at"),
+                                "reason": resp.get("reason"),
+                                "original_status": resp.get("original_status"),
+                                "original_findings": resp.get("original_findings") or [],
+                            },
+                        ))
                     continue
                 if v.method == VerificationMethod.MANUAL and v.source_authority == "No automated source":
                     continue

@@ -31,15 +31,30 @@ except ImportError:  # pragma: no cover
 
 
 class OCRResult:
-    def __init__(self, text: str, confidence: float, engine: str, words: list[dict] | None = None, page_count: int = 1):
+    def __init__(
+        self,
+        text: str,
+        confidence: float,
+        engine: str,
+        words: list[dict] | None = None,
+        page_count: int = 1,
+        pages: list[dict[str, Any]] | None = None,
+    ):
         self.text = text
         self.confidence = confidence
         self.engine = engine
         self.words = words or []  # [{"text", "bbox": [x0,y0,x1,y1], "page", "confidence"}]
         self.page_count = page_count
+        self.pages = pages or []
 
     def to_dict(self) -> dict[str, Any]:
-        return {"text": self.text, "confidence": self.confidence, "engine": self.engine, "page_count": self.page_count}
+        return {
+            "text": self.text,
+            "confidence": self.confidence,
+            "engine": self.engine,
+            "page_count": self.page_count,
+            "pages": self.pages,
+        }
 
 
 def preprocess(image: Image.Image) -> np.ndarray:
@@ -175,28 +190,106 @@ class OCREngine:
             logger.error(f"Unreadable PDF: {e}")
             return OCRResult("", 0.0, "none")
 
-        pages, words, confidences, engines = [], [], [], set()
-        for page_index, page in enumerate(doc):
-            native, page_words = visible_text(page)
-            if native and len(native.strip()) > 30:
-                pages.append(native)
-                confidences.append(0.99)
-                engines.add("pdf-native")
-                words += [{**w, "page": page_index} for w in page_words]
-            else:
-                pix = page.get_pixmap(dpi=200)
-                res = self.extract_from_image(Image.open(io.BytesIO(pix.tobytes("png"))))
-                pages.append(res.text)
-                confidences.append(res.confidence)
-                engines.add(res.engine)
-                scale = 72 / 200
-                for wd in res.words:
-                    x0, y0, x1, y1 = wd["bbox"]
-                    words.append({**wd, "bbox": [x0 * scale, y0 * scale, x1 * scale, y1 * scale], "page": page_index, "unit": "pt"})
+        pages_text: list[str] = []
+        page_entries: list[dict[str, Any]] = []
+        words: list[dict[str, Any]] = []
+        confidences: list[float] = []
+        engines: set[str] = set()
+        total_pages = len(doc)
 
-        text = "\n\n--- Page Break ---\n\n".join(pages)
+        try:
+            for page_index in range(total_pages):
+                try:
+                    page = doc[page_index]
+                    native, page_words = visible_text(page)
+                    native_clean = (native or "").strip()
+                    has_images = bool(page.get_images(full=True))
+
+                    # Use native extraction when rich; trigger OCR when absent or sparse on image-bearing pages
+                    needs_ocr = len(native_clean) <= 30 or (len(native_clean) <= 120 and has_images)
+                    page_text = native or ""
+                    page_conf = 0.99
+                    page_engine = "pdf-native"
+                    ocr_used = False
+
+                    if needs_ocr:
+                        pix = page.get_pixmap(dpi=200)
+                        try:
+                            pil_img = Image.open(io.BytesIO(pix.tobytes("png")))
+                            try:
+                                res = self.extract_from_image(pil_img)
+                            finally:
+                                pil_img.close()
+                        finally:
+                            pix = None
+
+                        ocr_clean = (res.text or "").strip()
+                        if len(native_clean) <= 30:
+                            page_text = res.text or ""
+                            page_conf = res.confidence
+                            page_engine = res.engine
+                            ocr_used = True
+                            scale = 72 / 200
+                            for wd in res.words:
+                                x0, y0, x1, y1 = wd["bbox"]
+                                words.append({**wd, "bbox": [x0 * scale, y0 * scale, x1 * scale, y1 * scale], "page": page_index, "unit": "pt"})
+                        elif len(ocr_clean) > len(native_clean) + 20:
+                            # Mixed page: keep native header lines plus OCR body text
+                            page_text = f"{native_clean}\n{ocr_clean}" if native_clean else ocr_clean
+                            page_conf = round((0.99 + res.confidence) / 2, 3) if res.confidence else 0.75
+                            page_engine = f"pdf-native+{res.engine}" if res.engine != "none" else "pdf-native"
+                            ocr_used = True
+                            words += [{**w, "page": page_index} for w in page_words]
+                            scale = 72 / 200
+                            for wd in res.words:
+                                x0, y0, x1, y1 = wd["bbox"]
+                                words.append({**wd, "bbox": [x0 * scale, y0 * scale, x1 * scale, y1 * scale], "page": page_index, "unit": "pt"})
+                        else:
+                            words += [{**w, "page": page_index} for w in page_words]
+                    else:
+                        words += [{**w, "page": page_index} for w in page_words]
+
+                    pages_text.append(page_text)
+                    confidences.append(page_conf)
+                    if page_engine != "none":
+                        for part in page_engine.split("+"):
+                            engines.add(part)
+                    page_entries.append({
+                        "page_number": page_index + 1,
+                        "extracted_text": page_text,
+                        "ocr_used": ocr_used,
+                        "engine": page_engine,
+                        "confidence": round(float(page_conf), 3),
+                        "char_count": len(page_text.strip()),
+                        "status": "processed",
+                    })
+                except Exception as page_err:
+                    logger.warning(f"Page {page_index + 1} extraction failed: {page_err}")
+                    pages_text.append("")
+                    confidences.append(0.0)
+                    page_entries.append({
+                        "page_number": page_index + 1,
+                        "extracted_text": "",
+                        "ocr_used": False,
+                        "engine": "error",
+                        "confidence": 0.0,
+                        "char_count": 0,
+                        "status": "failed",
+                        "error": f"{type(page_err).__name__}: {page_err}",
+                    })
+        finally:
+            doc.close()
+
+        text = "\n\n--- Page Break ---\n\n".join(pages_text)
         conf = float(sum(confidences) / len(confidences)) if confidences else 0.0
-        return OCRResult(text, round(conf, 3), "+".join(sorted(engines)) or "none", words, page_count=len(doc))
+        return OCRResult(
+            text,
+            round(conf, 3),
+            "+".join(sorted(engines)) or "none",
+            words,
+            page_count=total_pages,
+            pages=page_entries,
+        )
 
     def extract_from_image_bytes(self, file_bytes: bytes) -> OCRResult:
         if not HAS_IMAGE_DEPS:

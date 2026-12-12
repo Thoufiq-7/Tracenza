@@ -3,8 +3,12 @@
 from uuid import UUID
 from datetime import datetime
 from typing import Any
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from app.models.verification import VerificationMethod, VerificationStatus
+
+
+class AffidavitTestOverrideRequest(BaseModel):
+    reason: str = Field(min_length=10, max_length=1000)
 
 
 class VerificationResponse(BaseModel):
