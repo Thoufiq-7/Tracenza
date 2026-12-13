@@ -1,100 +1,160 @@
 # Development stack. Only the web UI (3000), API docs (8000) and Flower (5555) are published;
-# Postgres, Redis, MinIO and the simulated authorities stay on the internal network.
+# Postgres, Redis, MinIO/Silo, Neo4j and the simulated authorities stay on the internal network.
 x-backend-env: &backend-env
   ENVIRONMENT: development
-  DATABASE_URL: postgresql://aicte:aicte_secret@postgres:5432/aicte_validation
+  SEED_DEMO: ${SEED_DEMO:-true}
+  DATABASE_URL: postgresql://${POSTGRES_USER:-aicte}:${POSTGRES_PASSWORD:-aicte_secret}@postgres:5432/${POSTGRES_DB:-aicte_validation}
   REDIS_URL: redis://redis:6379/0
   USE_CELERY: "true"
-  MINIO_ENDPOINT: minio:9000
-  MINIO_ACCESS_KEY: minio_admin
-  MINIO_SECRET_KEY: minio_secret
-  MINIO_BUCKET: aicte-documents
+  USE_MINIO: "true"
+  MINIO_ENDPOINT: http://minio:9000
+  MINIO_SECURE: "false"
+  MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minio_admin}
+  MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minio_secret}
+  MINIO_BUCKET: ${MINIO_BUCKET:-aicte-documents}
   AUTHORITY_API_URL: http://mock-authority:8100
   REQUIRE_MINIO: "true"
   NEO4J_URI: bolt://neo4j:7687
   NEO4J_USER: neo4j
   NEO4J_PASSWORD: ${NEO4J_PASSWORD:-validex-graph-dev}
   SECRET_KEY: ${SECRET_KEY:-dev-only-change-me-0f3a9c}
-  CORS_ORIGINS: http://localhost:3000
+  CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173
 
 services:
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: aicte
-      POSTGRES_PASSWORD: aicte_secret
-      POSTGRES_DB: aicte_validation
+      POSTGRES_USER: ${POSTGRES_USER:-aicte}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aicte_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-aicte_validation}
     volumes: [postgres_data:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U aicte -d aicte_validation"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aicte} -d ${POSTGRES_DB:-aicte_validation}"]
       interval: 5s
+      timeout: 5s
       retries: 10
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
+      timeout: 5s
       retries: 10
 
   minio:
-    image: minio/minio:latest
+    image: docker.io/pgsty/silo:RELEASE.2026-12-07T07-00-00Z
+    restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: minio_admin
-      MINIO_ROOT_PASSWORD: minio_secret
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minio_admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minio_secret}
     volumes: [minio_data:/data]
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
 
   neo4j:
     image: neo4j:5-community
+    restart: unless-stopped
     environment:
       NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-validex-graph-dev}
     volumes: [neo4j_data:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:7474 >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
 
   mock-authority:
     build: {context: ./backend, dockerfile: Dockerfile.full}
+    restart: unless-stopped
     command: uvicorn app.mock_authority.main:app --host 0.0.0.0 --port 8100
+    volumes: [./backend:/app]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/mock-authority/status')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
 
   backend:
     build: {context: ./backend, dockerfile: Dockerfile.full}
+    restart: unless-stopped
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     ports: ["8000:8000"]
     volumes: [./backend:/app, models:/app/ml_models]
     environment: *backend-env
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
     depends_on:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
-      minio: {condition: service_started}
-      mock-authority: {condition: service_started}
-      neo4j: {condition: service_started}
+      minio: {condition: service_healthy}
+      mock-authority: {condition: service_healthy}
+      neo4j: {condition: service_healthy}
 
   worker:
     build: {context: ./backend, dockerfile: Dockerfile.full}
+    restart: unless-stopped
     command: celery -A app.worker.celery worker -Q heavy,light,default --loglevel=info --concurrency=2
     volumes: [./backend:/app, models:/app/ml_models]
     environment: *backend-env
-    depends_on: [backend]
+    depends_on:
+      backend: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      minio: {condition: service_healthy}
 
   beat:
     build: {context: ./backend, dockerfile: Dockerfile.full}
-    command: celery -A app.worker.celery beat --loglevel=info
+    restart: unless-stopped
+    command: celery -A app.worker.celery beat -s /tmp/celerybeat-schedule --loglevel=info
+    volumes: [./backend:/app]
     environment: *backend-env
-    depends_on: [redis]
+    depends_on:
+      backend: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      minio: {condition: service_healthy}
 
   flower:
     build: {context: ./backend, dockerfile: Dockerfile.full}
+    restart: unless-stopped
     command: celery -A app.worker.celery flower --port=5555
     ports: ["5555:5555"]
+    volumes: [./backend:/app]
     environment: *backend-env
-    depends_on: [worker]
+    depends_on:
+      redis: {condition: service_healthy}
+      worker: {condition: service_started}
 
   frontend:
     build: ./frontend
+    restart: unless-stopped
     ports: ["3000:3000"]
     environment:
       VALIDEX_API: http://backend:8000
+      VITE_API_URL: /api
     volumes: [./frontend/src:/app/src, ./frontend/public:/app/public]
-    depends_on: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000 >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    depends_on:
+      backend: {condition: service_healthy}
 
 volumes:
   neo4j_data:

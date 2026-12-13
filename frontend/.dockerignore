@@ -1,0 +1,28 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Node & Frontend build outputs
+node_modules/
+dist/
+dist-ssr/
+.vite/
+build/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Git, IDE & OS files
+.git/
+.gitignore
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs & temporary files
+*.log
+tmp/
+temp/

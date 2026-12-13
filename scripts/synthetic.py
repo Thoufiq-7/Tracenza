@@ -13,6 +13,7 @@ variants using realistic editing techniques:
 import io
 import os
 import sys
+import tempfile
 
 import fitz
 import numpy as np
@@ -139,7 +140,7 @@ def tamper_metadata(pdf: bytes) -> bytes:
     doc.save(buf)
     doc = fitz.open(stream=buf.getvalue(), filetype="pdf")
     doc.set_metadata({**doc.metadata, "producer": "iLovePDF", "modDate": "D:20261015100000+05'30'"})
-    tmp = os.path.join(os.environ.get("TEMP", "/tmp"), f"vx_inc_{os.getpid()}.pdf")
+    tmp = os.path.join(tempfile.gettempdir(), f"vx_inc_{os.getpid()}.pdf")
     with open(tmp, "wb") as f:
         f.write(buf.getvalue())
     d2 = fitz.open(tmp)

@@ -1,0 +1,40 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+.uv-python/
+venv/
+env/
+
+# Databases, local storage & runtime artifacts
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+storage_vault/
+ml_models/
+celerybeat-schedule*
+*.pid
+
+# Git, IDE & OS files
+.git/
+.gitignore
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs & temporary files
+*.log
+tmp/
+temp/

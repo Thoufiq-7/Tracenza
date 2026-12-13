@@ -2,13 +2,16 @@
 # Required in .env: SECRET_KEY, POSTGRES_PASSWORD, MINIO_ROOT_USER, MINIO_ROOT_PASSWORD (see .env.production.example).
 x-backend-env: &backend-env
   ENVIRONMENT: production
+  SEED_DEMO: ${SEED_DEMO:-false}
   DATABASE_URL: postgresql://${POSTGRES_USER:-aicte}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-aicte_validation}
   REDIS_URL: redis://redis:6379/0
   USE_CELERY: "true"
-  MINIO_ENDPOINT: minio:9000
+  USE_MINIO: "true"
+  MINIO_ENDPOINT: http://minio:9000
+  MINIO_SECURE: "false"
   MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
   MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
-  MINIO_BUCKET: aicte-documents
+  MINIO_BUCKET: ${MINIO_BUCKET:-aicte-documents}
   AUTHORITY_API_URL: ${AUTHORITY_API_URL:-http://mock-authority:8100}
   REQUIRE_MINIO: "true"
   NEO4J_URI: bolt://neo4j:7687
@@ -17,7 +20,7 @@ x-backend-env: &backend-env
   SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY}
   ACCESS_TOKEN_EXPIRE_MINUTES: "60"
   RETENTION_DAYS: ${RETENTION_DAYS:-365}
-  CORS_ORIGINS: ${CORS_ORIGINS:-https://validex.example.gov.in}
+  CORS_ORIGINS: ${CORS_ORIGINS:-https://tracenza.gov.in}
 
 services:
   postgres:
@@ -30,17 +33,23 @@ services:
     volumes: [postgres_data:/var/lib/postgresql/data]
     networks: [internal]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aicte}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aicte} -d ${POSTGRES_DB:-aicte_validation}"]
       interval: 5s
+      timeout: 5s
       retries: 10
 
   redis:
     image: redis:7-alpine
     restart: always
     networks: [internal]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   minio:
-    image: minio/minio:latest
+    image: docker.io/pgsty/silo:RELEASE.2026-12-07T07-00-00Z
     restart: always
     command: server /data
     environment:
@@ -48,6 +57,12 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
     volumes: [minio_data:/data]
     networks: [internal]
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
 
   neo4j:
     image: neo4j:5-community
@@ -56,12 +71,24 @@ services:
       NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?set NEO4J_PASSWORD}
     volumes: [neo4j_data:/data]
     networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:7474 >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
 
   mock-authority:
     build: {context: ./backend, dockerfile: Dockerfile.full}
     restart: always
     command: uvicorn app.mock_authority.main:app --host 0.0.0.0 --port 8100
     networks: [internal]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/mock-authority/status')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
 
   backend:
     build: {context: ./backend, dockerfile: Dockerfile.full}
@@ -70,8 +97,18 @@ services:
     environment: *backend-env
     volumes: [models:/app/ml_models]
     networks: [internal]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
     depends_on:
       postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      minio: {condition: service_healthy}
+      mock-authority: {condition: service_healthy}
+      neo4j: {condition: service_healthy}
 
   worker:
     build: {context: ./backend, dockerfile: Dockerfile.full}
@@ -80,15 +117,23 @@ services:
     environment: *backend-env
     volumes: [models:/app/ml_models]
     networks: [internal]
-    depends_on: [backend]
+    depends_on:
+      backend: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      minio: {condition: service_healthy}
 
   beat:
     build: {context: ./backend, dockerfile: Dockerfile.full}
     restart: always
-    command: celery -A app.worker.celery beat --loglevel=info
+    command: celery -A app.worker.celery beat -s /tmp/celerybeat-schedule --loglevel=info
     environment: *backend-env
     networks: [internal]
-    depends_on: [redis]
+    depends_on:
+      backend: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      minio: {condition: service_healthy}
 
   frontend:
     build:
@@ -97,7 +142,8 @@ services:
     restart: always
     ports: ["80:80"]
     networks: [internal, public]
-    depends_on: [backend]
+    depends_on:
+      backend: {condition: service_healthy}
 
 networks:
   internal:

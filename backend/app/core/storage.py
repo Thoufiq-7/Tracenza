@@ -5,8 +5,10 @@ import logging
 import os
 import re
 import tempfile
+import time
 from datetime import timedelta
 from typing import Any
+from urllib.parse import urlparse
 
 from app.core.config import IS_WORKERS, settings
 
@@ -26,8 +28,11 @@ except ImportError:
 
 try:
     from minio import Minio
+    from minio.error import S3Error
     HAS_MINIO = True
 except ImportError:
+    Minio = None  # type: ignore[assignment]
+    S3Error = Exception  # type: ignore[assignment,misc]
     HAS_MINIO = False
 
 _CONTROL_OR_UNSAFE = re.compile(r"[\x00-\x1f\x7f]")
@@ -66,21 +71,99 @@ class StorageManager:
             os.makedirs(self.local_dir, exist_ok=True)
         self.client = None
         self.r2_client = None
+        self._minio_verified = False
+        self._last_minio_error: Exception | None = None
 
         if HAS_BOTO3 and settings.has_r2_config and settings.ENVIRONMENT.lower() != "test":
             self.init_r2()
-        elif HAS_MINIO and settings.USE_MINIO:
+        elif HAS_MINIO and settings.USE_MINIO and settings.ENVIRONMENT.lower() != "test":
             try:
-                self.client = Minio(
-                    settings.MINIO_ENDPOINT,
-                    access_key=settings.MINIO_ACCESS_KEY,
-                    secret_key=settings.MINIO_SECRET_KEY,
-                    secure=settings.MINIO_SECURE,
+                self._init_minio(
+                    retries=4 if self._must_require_remote() else 1,
+                    retry_delay=1.0,
                 )
-                self._ensure_bucket()
             except Exception as e:
-                logger.info(f"MinIO offline ({e}); using local storage vault at {self.local_dir}")
+                self._last_minio_error = e
                 self.client = None
+                self._minio_verified = False
+                if self._must_require_remote():
+                    logger.error("Required S3/MinIO object storage initialization failed: %s", e)
+                else:
+                    logger.info("MinIO offline (%s); using local storage vault at %s", e, self.local_dir)
+
+    @staticmethod
+    def _parse_minio_endpoint(raw_endpoint: str, secure: bool) -> tuple[str, bool, str]:
+        """Normalize `http://minio:9000`, `https://...`, or `host:port` into `(host_port, secure, full_url)`."""
+        ep = (raw_endpoint or "").strip().rstrip("/")
+        if not ep:
+            raise StorageConfigurationError("MINIO_ENDPOINT is not configured")
+        if "://" in ep:
+            parsed = urlparse(ep)
+            if not parsed.netloc:
+                raise StorageConfigurationError(f"Invalid MINIO_ENDPOINT: {raw_endpoint!r}")
+            resolved_secure = parsed.scheme.lower() == "https"
+            host_port = parsed.netloc
+        else:
+            resolved_secure = bool(secure)
+            host_port = ep
+        scheme = "https" if resolved_secure else "http"
+        return host_port, resolved_secure, f"{scheme}://{host_port}"
+
+    def _map_minio_error(self, exc: Exception, operation: str, object_name: str = "") -> Exception:
+        if isinstance(exc, S3Error):
+            code = str(getattr(exc, "code", "") or "")
+            if code in ("NoSuchKey", "NoSuchObject", "404"):
+                return FileNotFoundError(object_name or "Object not found in MinIO/S3")
+            if code in ("NoSuchBucket",):
+                return StorageBucketError(f"S3/MinIO bucket '{self.bucket}' does not exist")
+            if code in ("AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch", "AccountProblem", "403", "401"):
+                return StorageConfigurationError(f"S3/MinIO authorization failed during {operation}: {code}")
+            return StorageUnavailableError(f"S3/MinIO error during {operation}: {code or exc}")
+        if isinstance(exc, (TimeoutError, ConnectionError, OSError)):
+            return StorageUnavailableError(f"S3/MinIO unreachable during {operation}: {exc}")
+        return StorageUnavailableError(f"S3/MinIO failure during {operation}: {exc}")
+
+    def _init_minio(self, retries: int = 1, retry_delay: float = 1.0) -> None:
+        """Initialize the S3-compatible MinIO client and verify authenticated bucket readiness."""
+        if not HAS_MINIO:
+            raise StorageConfigurationError("minio package is not installed in this runtime")
+        host_port, resolved_secure, _endpoint_url = self._parse_minio_endpoint(
+            settings.MINIO_ENDPOINT, settings.MINIO_SECURE
+        )
+        access_key = (settings.MINIO_ACCESS_KEY or "").strip()
+        secret_key = (settings.MINIO_SECRET_KEY or "").strip()
+        bucket = (settings.MINIO_BUCKET or "").strip()
+        if not (access_key and secret_key and bucket):
+            raise StorageConfigurationError("MINIO_ACCESS_KEY, MINIO_SECRET_KEY, and MINIO_BUCKET must be configured")
+        self.bucket = bucket
+
+        attempts = max(1, int(retries))
+        last_exc: Exception | None = None
+        for attempt in range(1, attempts + 1):
+            client = Minio(
+                host_port,
+                access_key=access_key,
+                secret_key=secret_key,
+                secure=resolved_secure,
+            )
+            try:
+                self.client = client
+                self._ensure_bucket()
+                self._minio_verified = True
+                self._last_minio_error = None
+                return
+            except StorageConfigurationError:
+                self.client = None
+                self._minio_verified = False
+                raise
+            except Exception as e:
+                last_exc = self._map_minio_error(e, "init_bucket")
+                self.client = None
+                self._minio_verified = False
+                if attempt < attempts and retry_delay > 0:
+                    time.sleep(retry_delay)
+        if last_exc is not None:
+            raise last_exc
 
     def init_r2(
         self,
@@ -127,8 +210,36 @@ class StorageManager:
         return "local-disk"
 
     def _ensure_bucket(self):
-        if self.client and not self.client.bucket_exists(self.bucket):
+        if not self.client:
+            return
+        try:
+            exists = self.client.bucket_exists(self.bucket)
+        except Exception as e:
+            raise self._map_minio_error(e, "bucket_exists") from e
+        if exists:
+            return
+        try:
             self.client.make_bucket(self.bucket)
+        except S3Error as e:
+            if getattr(e, "code", "") in ("BucketAlreadyOwnedByYou", "BucketAlreadyExists"):
+                return
+            raise self._map_minio_error(e, "make_bucket") from e
+        except Exception as e:
+            raise self._map_minio_error(e, "make_bucket") from e
+
+    def check_minio_connection(self) -> dict[str, Any]:
+        """Verify S3/MinIO connectivity, credentials, and bucket ownership."""
+        if getattr(self, "client", None) is None:
+            self._init_minio(retries=1, retry_delay=0.0)
+        self._ensure_bucket()
+        self._minio_verified = True
+        _, _, endpoint_url = self._parse_minio_endpoint(settings.MINIO_ENDPOINT, settings.MINIO_SECURE)
+        return {
+            "connected": True,
+            "backend": "minio",
+            "bucket": self.bucket,
+            "endpoint": endpoint_url,
+        }
 
     @staticmethod
     def validate_object_key(object_name: str) -> str:
@@ -171,8 +282,31 @@ class StorageManager:
         return settings.REQUIRE_MINIO or (settings.is_production and not IS_WORKERS)
 
     def _require(self):
-        if self._must_require_remote() and not (getattr(self, "r2_client", None) or getattr(self, "client", None)):
+        if not self._must_require_remote():
+            return
+        if self.has_r2:
+            return
+        if getattr(self, "client", None) is None:
+            if HAS_MINIO and settings.USE_MINIO and settings.ENVIRONMENT.lower() != "test":
+                try:
+                    self._init_minio(retries=5, retry_delay=1.0)
+                    return
+                except Exception as exc:
+                    self._last_minio_error = exc
+                    raise RuntimeError(
+                        "Object storage (Cloudflare R2 or MinIO/S3) is required and must be reachable; "
+                        f"refusing ephemeral disk fallback ({exc})."
+                    ) from exc
             raise RuntimeError("Object storage (Cloudflare R2 or MinIO/S3) is required and must be reachable; refusing ephemeral disk fallback.")
+        if not getattr(self, "_minio_verified", False) and HAS_MINIO and Minio is not None and isinstance(self.client, Minio):
+            try:
+                self.check_minio_connection()
+            except Exception as exc:
+                self._last_minio_error = exc
+                raise RuntimeError(
+                    "Object storage (Cloudflare R2 or MinIO/S3) is required and must be reachable; "
+                    f"refusing ephemeral disk fallback ({exc})."
+                ) from exc
 
     def _map_r2_error(self, exc: Exception, operation: str, object_name: str = "") -> Exception:
         if isinstance(exc, ClientError):
@@ -217,6 +351,24 @@ class StorageManager:
                 }
             except Exception as e:
                 raise self._map_r2_error(e, "head_object", key) from e
+        if self.client:
+            try:
+                st = self.client.stat_object(self.bucket, key)
+                return {
+                    "size": int(getattr(st, "size", 0) or 0),
+                    "content_type": getattr(st, "content_type", None) or "application/octet-stream",
+                    "etag": str(getattr(st, "etag", "") or "").strip('"') or None,
+                }
+            except S3Error as e:
+                if getattr(e, "code", "") in ("NoSuchKey", "NoSuchObject", "404"):
+                    return None
+                if self._must_require_remote():
+                    raise self._map_minio_error(e, "stat_object", key) from e
+                logger.warning("MinIO stat_object error: %s", e)
+            except Exception as e:
+                if self._must_require_remote():
+                    raise self._map_minio_error(e, "stat_object", key) from e
+                logger.warning("MinIO stat_object error: %s", e)
         local_path = self._local_path(key)
         if os.path.exists(local_path):
             return {"size": os.path.getsize(local_path), "content_type": "application/octet-stream", "etag": None}
@@ -252,7 +404,9 @@ class StorageManager:
                 return key
             except Exception as e:
                 if self._must_require_remote():
-                    raise
+                    if isinstance(e, (StorageConfigurationError, StorageBucketError, StorageUnavailableError)):
+                        raise
+                    raise self._map_minio_error(e, "put_object", key) from e
                 logger.warning(f"MinIO upload error: {e}, falling back to disk.")
 
         local_path = self._local_path(key)
@@ -293,9 +447,15 @@ class StorageManager:
                     response.close()
                     response.release_conn()
             except Exception as e:
-                if self._must_require_remote():
-                    raise FileNotFoundError(key) from e
-                logger.warning(f"MinIO get error: {e}, falling back to disk.")
+                mapped = self._map_minio_error(e, "get_object", key)
+                if isinstance(mapped, FileNotFoundError):
+                    if self._must_require_remote():
+                        raise mapped from e
+                    logger.warning(f"MinIO get error: {e}, checking local disk.")
+                elif self._must_require_remote():
+                    raise mapped from e
+                else:
+                    logger.warning(f"MinIO get error: {e}, falling back to disk.")
 
         local_path = self._local_path(key)
         if not os.path.exists(local_path):

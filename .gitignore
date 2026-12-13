@@ -51,6 +51,7 @@ sample_docs/temp/
 backend/.uv-python/
 python_modules/
 .wrangler/
+dist-worker/
 pylock.toml
 uv.lock
 venv/
@@ -89,6 +90,9 @@ pnpm-debug.log*
 *.tmp
 *.bak
 *~
+*.pid
+celerybeat-schedule*
+backend/celerybeat-schedule*
 
 # Operating System & IDE Files
 .DS_Store
